@@ -334,6 +334,26 @@ RUN { curl -fsSL https://api.github.com/repos/tailscale/tailcat/releases/latest 
     && setpriv --reuid=ubuntu --regid=ubuntu --init-groups tailcat version \
     && echo "tailcat=${tailcat_version}" >> /etc/ai-box/versions
 
+# ast-grep searches and rewrites code by its syntax tree, not its text: a
+# pattern like console.log($$$A) skips the same words in a comment or a
+# string. Absent from the Ubuntu archive; the binary comes from the project's
+# own release, its digest asked of GitHub's API as tailcat's above, the newest
+# at each build. Only `ast-grep` is installed: its short alias, `sg`, is the
+# name of shadow's command that runs a command as another group.
+RUN { curl -fsSL https://api.github.com/repos/ast-grep/ast-grep/releases/latest -o /tmp/ast-grep-release.json \
+        || { echo "error: GitHub's API gave no newest ast-grep release: no network, or its limit of 60 requests an hour for an address with no token; wait and build again" >&2; exit 1; }; } \
+    && ast_grep_version="$(jq -r '.tag_name // empty' /tmp/ast-grep-release.json)" \
+    && ast_grep_asset=app-x86_64-unknown-linux-gnu.zip \
+    && ast_grep_digest="$(jq -r --arg name "${ast_grep_asset}" '.assets[] | select(.name == $name) | .digest // empty' /tmp/ast-grep-release.json)" \
+    && { test -n "${ast_grep_digest}" || { echo "error: the newest ast-grep release, ${ast_grep_version}, has no ${ast_grep_asset} with a digest on GitHub" >&2; exit 1; }; } \
+    && curl -fsSL "https://github.com/ast-grep/ast-grep/releases/download/${ast_grep_version}/${ast_grep_asset}" -o /tmp/ast-grep.zip \
+    && echo "${ast_grep_digest#sha256:}  /tmp/ast-grep.zip" | sha256sum -c - \
+    && unzip -q -o /tmp/ast-grep.zip ast-grep -d /tmp/ast-grep \
+    && install -o root -g root -m 0755 /tmp/ast-grep/ast-grep /usr/local/bin/ast-grep \
+    && rm -r /tmp/ast-grep-release.json /tmp/ast-grep.zip /tmp/ast-grep \
+    && ast-grep --version \
+    && echo "ast-grep=${ast_grep_version}" >> /etc/ai-box/versions
+
 # The only ImageMagick in the image is ImageMagick's own AppImage. Ubuntu
 # 26.04 ships 7.1.2-18, 17 releases behind it; 24.04 shipped 6, which answers
 # to `convert` and has no `magick` at all, so having both meant which one you

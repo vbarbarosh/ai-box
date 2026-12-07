@@ -768,6 +768,7 @@ while IFS='=' read -r name _; do
         yt-dlp) tool_try yt-dlp --version ;;
         oxipng) tool_try oxipng --version ;;
         tailcat) tool_try tailcat version ;;
+        ast-grep) tool_try ast-grep --version ;;
         imagemagick)
             for tool in magick convert identify mogrify composite montage compare; do
                 tool_try "$tool" -version
