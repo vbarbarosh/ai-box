@@ -102,6 +102,13 @@ GIT=commit bin/run claude
                    # ...letting the agent commit, tag, push and pull the
                    # branch you are on, through the host; see Commit, push
                    # and pull
+PROXY=tor bin/run claude
+                   # ...every connection of the box through Tor, and none
+                   # around it; TOR=1 for short; see All traffic through Tor
+                   # or your server
+PROXY=me@my-vps bin/run claude
+                   # ...the same through your own server, over ssh, as if
+                   # the box ran there
 CLAUDE_CODE_OAUTH_TOKEN=... bin/run claude
                    # ...signed in to that account instead of the shared one;
                    # ANTHROPIC_API_KEY for a key of the Claude Console;
@@ -218,7 +225,7 @@ See [the official Codex login reference](https://learn.chatgpt.com/docs/develope
 | `$PWD/.git` | **ro** | mounted over the writable workspace, always. Where the workspace has none, an empty read-only folder stands there, so the box cannot make a repository of it: `git init` is yours, on the host. The folder is empty and gone when the box ends |
 | `.env`, `.env.*` in `$PWD`, at any depth | hidden | each replaced with `/dev/null`, so they never enter the box; not searched for under `node_modules`, `vendor` and `.git`, and taken at the start: one made later is in sight. `.env.example`, `.sample`, `.template` and `.dist` stay, as templates. `MASK="a.pem keys"` hides more, files and folders, patterns too: a folder reads as empty. A name it cannot hide (not there, outside the workspace) gets a line on stderr and the box starts without it |
 | `~/repos` → `/repos` | ro | or `$REPOS` when set; set but empty, no `/repos`. `REPOS_PICK="a b"` mounts only those repositories of it, each at `/repos/<name>`, a missing or symlinked one skipped with a line on stderr; set but empty, no `/repos`. The `.env` and `.env.*` of each repository in it are hidden as the workspace's are, at any depth; a workspace inside it is hidden there as at `/app`, `MASK` included |
-| `~/sockets` → `/sockets` | ro | or `$SOCKETS` when set; set but empty, no `/sockets`. The host's sockets for the box to talk to: read-only still connects, and the folder is mounted rather than each socket, so a service that starts again with a new socket is still reached |
+| `~/sockets` → `/sockets` | ro | or `$SOCKETS` when set; set but empty, no `/sockets`; with `PROXY` or `TOR` only when named. The host's sockets for the box to talk to: read-only still connects, and the folder is mounted rather than each socket, so a service that starts again with a new socket is still reached |
 | `$AGENTDIR` → `/agentdir` | rw | an agent's folder of Visual Agency, when `AGENTDIR` is set |
 | `$AGENTS` → `/agents` | ro | the app's folder of agents, each by its id, when `AGENTS` is set: one agent reads the others' conversations, plans and documents and changes none. Its own folder in it stays read-write at `/agentdir` and is read-only at `/agents/<id>` |
 | `$READONLY` | ro | space-separated paths in the box, each a folder under `/agentdir` or `/app`, mounted again read-only after the other bind mounts |
@@ -409,6 +416,60 @@ What it needs:
   a submodule checkout, and a remote named `origin`;
 - a push and a fetch that work from your terminal with no passphrase typed:
   the relays have no terminal to ask on. ssh-agent covers it.
+
+### All traffic through Tor or your server
+
+```bash
+PROXY=tor bin/run claude         # through Tor; TOR=1 is the same
+PROXY=me@my-vps bin/run claude   # through your server, over ssh
+```
+
+The box then has one way to the network, and no other. `bin/run` makes a
+podman network for this run alone, `--internal`: no route leads out of it
+and it has no DNS. On it stand the box and a gateway, a second container of
+the same image, which is also on podman's own network and is the only one
+of the two that reaches out: through Tor, or through `ssh -D` to your
+server, with Privoxy in front of either. The box gets `http_proxy`,
+`https_proxy` and `all_proxy` (and their capitals) pointed at Privoxy,
+`NODE_USE_ENV_PROXY=1` for Node's own `fetch`, and `AI_BOX_PROXY` set to
+`tor` or `ssh`.
+
+What follows from it:
+
+- What honours the proxy variables works as before: `curl`, `git` over
+  HTTPS, `npm`, `pip`, `apt`, the agent CLIs, Chrome, the inner engine's
+  pulls. Names are resolved at the far end, by Tor or by your server.
+- What does not honour them fails at once and goes nowhere else: `git` over
+  ssh, a name looked up in the box, UDP and `ping`. Nothing falls back to
+  the direct way.
+- The host's services and your LAN are out of reach, `host.containers.internal`
+  among them, and the default `~/sockets` is not mounted: a service of the
+  host would be a way out past the gateway. `SOCKETS=<dir>` still mounts
+  one, by name.
+- The box starts once the way is open: Tor bootstrapped (it starts from
+  nothing each time, which takes a few seconds to a minute), or ssh logged
+  in. If it does not open in two minutes, `bin/run` stops with the
+  gateway's last lines.
+- When Tor, ssh or Privoxy ends, the gateway ends, and every connection of
+  the box fails from then on. A lost ssh connection is made again after
+  5 seconds; one that fails the first time ends the start.
+- Some services refuse Tor or ask it for a captcha, and an account signed in
+  from ever-changing exit addresses may be asked to prove itself. Your own
+  server keeps one address.
+
+Through your server, the gateway runs `ssh` with your `~/.ssh` read-only
+and your ssh-agent when one runs; the box sees neither, only Privoxy's port.
+It needs:
+
+- `ssh` on the host: the login name is the one `ssh -G` resolves there;
+- the server's host key in your `known_hosts`: the gateway asks nothing;
+- a login with no passphrase typed: a key the ssh-agent holds, or one with
+  none;
+- `AllowTcpForwarding` on the server (OpenSSH's default).
+
+The gateway and its network go when `bin/run` ends. After a bare `kill -9`
+of `bin/run` they stay, and the next start with `PROXY` or `TOR` removes
+them.
 
 ### Where the box keeps its state
 
@@ -714,7 +775,9 @@ part of the box's own `/proc` is masked, so a narrower unmask is not enough.
 The box also has full outbound network; the agent needs registries and APIs.
 That reaches the host's own services too, those that listen beyond
 127.0.0.1 (`host.containers.internal`), your LAN, and on a cloud machine its
-metadata address. Podman also copies the host's `/etc/hosts` into the box:
+metadata address. `PROXY` takes all of it away but the one way out it names
+([All traffic through Tor or your server](#all-traffic-through-tor-or-your-server)).
+Podman also copies the host's `/etc/hosts` into the box:
 the names you gave the machines of your network are readable there, and
 resolve.
 

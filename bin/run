@@ -22,6 +22,9 @@ usage_print () {
     echo "  READONLY='/app/x ...'  those folders under /app or /agentdir read only"
     echo "  MASK='a.pem keys'      more files and folders of the workspace hidden, as .env is"
     echo "  GIT=commit             commit, tag, push and pull your branch through the host"
+    echo "  PROXY=tor              every connection of the box through Tor, none around it"
+    echo "  PROXY=<user@server>    every connection through your server, over ssh"
+    echo "  TOR=1                  the same as PROXY=tor"
     echo "  PIDS, MEMORY, CPUS     the box's limits"
     echo "  CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, CODEX_API_KEY, OPENAI_API_KEY"
     echo "                         the agent's own sign-in"
@@ -71,6 +74,34 @@ if test -n "$fresh"; then
     REPOS_PICK=
     SOCKETS=
 fi
+
+# PROXY=tor, or PROXY=<server> as ssh names it (user@host, or a Host of
+# ~/.ssh/config): the box's one way to the network, the gateway below.
+# TOR=1 is PROXY=tor, shorter to type.
+gateway=${PROXY:-}
+case "${TOR:-}" in
+    "") ;;
+    1)
+        if test -n "$gateway" && test "$gateway" != tor; then
+            echo "error: TOR=1 and PROXY=$gateway; name one way out" >&2
+            exit 1
+        fi
+        gateway=tor ;;
+    *)
+        echo "error: TOR=$TOR; TOR=1 sends every connection through Tor" >&2
+        exit 1 ;;
+esac
+case "$gateway" in
+    ""|tor) ;;
+    -*|*[[:space:]]*)
+        echo "error: PROXY=$gateway; use tor, or your server as ssh names it: user@host" >&2
+        exit 1 ;;
+    *)
+        if ! command -v ssh >/dev/null 2>&1; then
+            echo "error: PROXY=$gateway goes over ssh, and this host has no ssh" >&2
+            exit 1
+        fi ;;
+esac
 
 # The workspace is the directory you ran this from, handed to the box
 # read-write as /app. From $HOME that would be every dotfile, key and
@@ -197,14 +228,20 @@ else
     opts+=(--tmpfs "/app:rw,exec,nosuid,nodev,mode=1777,notmpcopyup")
 fi
 
-# Short-lived files of this run: the container's id, and with GIT=commit the
-# relay scripts and their sockets. Gone when bin/run ends.
+# Short-lived files of this run: the container's id, with GIT=commit the
+# relay scripts and their sockets, with PROXY the gateway's script and
+# what it said. Gone when bin/run ends.
 rundir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/ai-box.XXXXXX")
 relays=()
 git_placeholder=
+gateway_net=
 exit_cleanup () {
     if test "${#relays[@]}" -gt 0; then
         kill "${relays[@]}" 2>/dev/null || true
+    fi
+    # The gateway goes with its network: rm -f stops what stands on it.
+    if test -n "$gateway_net"; then
+        podman network rm -f -t 2 "$gateway_net" >/dev/null 2>&1 || true
     fi
     # Only ever an empty folder: rmdir leaves anything else alone. Not while
     # another box stands on the same workspace: removing the folder would
@@ -754,10 +791,12 @@ fi
 # empty, no /sockets.
 #   SOCKETS=~/w/sockets bin/run claude
 # Set but wrong is an error, as with REPOS; never /, $HOME or anything
-# containing it, nor the folder of your ssh-agent's socket.
+# containing it, nor the folder of your ssh-agent's socket. With PROXY the
+# default ~/sockets stays out: a service of the host is a way out that does
+# not pass the gateway. Named in SOCKETS, it is mounted.
 sockets=
 if test -z "${SOCKETS+set}"; then
-    if test -e "$HOME/sockets"; then
+    if test -e "$HOME/sockets" && test -z "$gateway"; then
         sockets=$(realpath "$HOME/sockets")
         ssh_agent_refuse "the default ~/sockets" "$sockets"
     fi
@@ -1025,6 +1064,217 @@ fi
 tty=()
 if test -t 0; then
     tty=(-t)
+fi
+
+# PROXY: the box reaches the network through one gateway and in no other
+# way. The two share a network made for this run alone, --internal: it has no
+# route out and no DNS, so a program that ignores the proxy variables fails
+# at once, and never goes around. The host's services and the LAN are out of
+# reach in the same way. The gateway is a second container of this image, on
+# podman's own network too, and the only one that goes out: through Tor, or
+# `ssh -D` to your server, as if the box ran there, with Privoxy in front of
+# either for the box's HTTP and HTTPS. Its script is the heredoc below.
+#
+# ssh in the gateway reads your ~/.ssh, read only, and your ssh-agent when
+# one runs: the box itself sees neither, only Privoxy's port. The gateway's
+# own user is ubuntu, so the login name is the one ssh on this host resolves
+# for the server.
+#
+# The box starts once Tor has bootstrapped or ssh is in. The gateway ends
+# when Tor, ssh or Privoxy ends, and the box's connections then fail: none
+# falls back to the direct way. Gateway and network go with bin/run; a network
+# a bin/run killed by SIGKILL left behind goes at the next start with PROXY.
+if test -n "$gateway"; then
+    for name in $(podman network ls --format '{{.Name}}' 2>/dev/null | grep '^ai-box-gateway-' || true); do
+        stale_rundir=$(podman network inspect --format '{{index .Labels "ai-box.rundir"}}' "$name" 2>/dev/null || true)
+        if test -n "$stale_rundir" && ! test -d "$stale_rundir"; then
+            podman network rm -f -t 0 "$name" >/dev/null 2>&1 || true
+        fi
+    done
+
+    gateway_net=ai-box-gateway-${rundir##*.}
+    podman network create --internal --disable-dns --label "ai-box.rundir=$rundir" "$gateway_net" >/dev/null
+    gateway_subnet=$(podman network inspect --format '{{range .Subnets}}{{.Subnet}} {{end}}' "$gateway_net")
+    gateway_subnet=${gateway_subnet%% *}
+    case "$gateway_subnet" in
+        *.*.*.0/24) ;;
+        *)
+            echo "error: PROXY: podman gave the network $gateway_subnet; a /24 was expected" >&2
+            exit 1 ;;
+    esac
+    gateway_ip=${gateway_subnet%.0/24}.2
+    gateway_box_ip=${gateway_subnet%.0/24}.3
+
+    mkdir "$rundir/gateway"
+    cat > "$rundir/gateway/gateway" <<'EOF'
+# The gateway of a box started with PROXY, in a container of its own:
+#   gateway tor <gateway ip> <box ip>
+#   gateway ssh <gateway ip> <box ip> <user> <destination>
+# Tor, or ssh to the server, listens on 127.0.0.1 alone; Privoxy, in front,
+# on the gateway's address on the box's network, for the box alone. Says
+# "ai-box-gateway: ready" once the way is open, and ends when one of them ends.
+set -o nounset -o errexit -o pipefail
+
+mode=$1
+gateway_ip=$2
+box_ip=$3
+dir=/tmp/gateway
+mkdir -m 700 "$dir"
+waited=()
+
+# PID 1 has no default action for a signal: podman stop needs this one.
+trap 'exit 0' TERM INT
+
+# port_open <address> <port>: something listens there.
+port_open () {
+    (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null
+}
+
+case "$mode" in
+    tor)
+        mkdir -m 700 "$dir/tor"
+        printf '%s\n' \
+            'SocksPort 127.0.0.1:9050' \
+            "DataDirectory $dir/tor" \
+            'AvoidDiskWrites 1' \
+            'Log notice stdout' \
+            "Log notice file $dir/tor.log" \
+            > "$dir/torrc"
+        tor -f "$dir/torrc" &
+        waited+=($!)
+        until grep -q 'Bootstrapped 100%' "$dir/tor.log" 2>/dev/null; do
+            kill -0 "${waited[0]}" 2>/dev/null || exit 1
+            sleep 0.5
+        done
+        forward='forward-socks5t / 127.0.0.1:9050 .'
+        ;;
+    ssh)
+        user=$4
+        destination=$5
+        # The first connection must succeed, or the gateway ends with ssh's
+        # own words; one lost later is made again, while the box waits.
+        (
+            while true; do
+                ssh -N -l "$user" \
+                    -o BatchMode=yes \
+                    -o ExitOnForwardFailure=yes \
+                    -o ServerAliveInterval=15 \
+                    -o ServerAliveCountMax=3 \
+                    -o ControlMaster=no \
+                    -o ControlPath=none \
+                    -o UpdateHostKeys=no \
+                    -D 127.0.0.1:1080 \
+                    -- "$destination" || true
+                test -e "$dir/ssh-was-in" || exit 1
+                echo "ai-box-gateway: ssh to $destination ended; again in 5 s"
+                sleep 5
+            done
+        ) &
+        waited+=($!)
+        until port_open 127.0.0.1 1080; do
+            kill -0 "${waited[0]}" 2>/dev/null || exit 1
+            sleep 0.5
+        done
+        touch "$dir/ssh-was-in"
+        forward='forward-socks5 / 127.0.0.1:1080 .'
+        ;;
+    *)
+        echo "ai-box-gateway: no such way: $mode" >&2
+        exit 1 ;;
+esac
+
+# Privoxy filters nothing here: no actions file, no filter file, CONNECT to
+# every port, and the names are resolved at the other end, by Tor or by the
+# server.
+printf '%s\n' \
+    "listen-address $gateway_ip:8118" \
+    "permit-access $box_ip" \
+    "$forward" \
+    'confdir /etc/privoxy' \
+    'toggle 0' \
+    'enable-remote-toggle 0' \
+    'enable-remote-http-toggle 0' \
+    'enable-edit-actions 0' \
+    > "$dir/privoxy.conf"
+privoxy --no-daemon "$dir/privoxy.conf" &
+waited+=($!)
+until port_open "$gateway_ip" 8118; do
+    kill -0 "${waited[1]}" 2>/dev/null || exit 1
+    sleep 0.5
+done
+
+echo "ai-box-gateway: ready"
+wait -n "${waited[@]}" || true
+echo "ai-box-gateway: the gateway ends: $mode or privoxy ended"
+exit 1
+EOF
+
+    gateway_opts=(
+        --name "$gateway_net"
+        --network "$gateway_net:ip=$gateway_ip"
+        --network podman
+        --http-proxy=false
+        "--userns=keep-id:uid=1000,gid=1000"
+        --user 1000:1000
+        --cap-drop=all
+        --security-opt no-new-privileges
+        --security-opt label=disable
+        --read-only
+        --entrypoint /bin/bash
+        -v "$rundir/gateway:/run/gateway:ro"
+    )
+    gateway_args=(tor "$gateway_ip" "$gateway_box_ip")
+    if test "$gateway" != tor; then
+        gateway_user=$(ssh -G -- "$gateway" 2>/dev/null | awk '$1 == "user" { print $2; exit }')
+        if test -z "$gateway_user"; then
+            echo "error: PROXY=$gateway: ssh -G names no user for it; check ~/.ssh/config" >&2
+            exit 1
+        fi
+        gateway_args=(ssh "$gateway_ip" "$gateway_box_ip" "$gateway_user" "$gateway")
+        # At ubuntu's home, where ssh looks, and at your own, where your
+        # config's absolute paths point.
+        if test -d "$HOME/.ssh"; then
+            gateway_opts+=(-v "$HOME/.ssh:/home/ubuntu/.ssh:ro")
+            if test "$HOME" != /home/ubuntu; then
+                gateway_opts+=(-v "$HOME/.ssh:$HOME/.ssh:ro")
+            fi
+        fi
+        if test -S "${SSH_AUTH_SOCK:-}"; then
+            gateway_opts+=(-v "$SSH_AUTH_SOCK:/run/ssh-agent.sock" --env SSH_AUTH_SOCK=/run/ssh-agent.sock)
+        fi
+    fi
+
+    echo "ai-box: PROXY=$gateway: opening the way; the box starts once it is open" >&2
+    podman run --rm --pull=never --log-driver=none "${gateway_opts[@]}" \
+        ai-box /run/gateway/gateway "${gateway_args[@]}" </dev/null >"$rundir/gateway-said" 2>&1 &
+    gateway_pid=$!
+    is_gateway_ready=
+    for attempt in $(seq 240); do
+        if grep -qx 'ai-box-gateway: ready' "$rundir/gateway-said"; then
+            is_gateway_ready=1
+            break
+        fi
+        kill -0 "$gateway_pid" 2>/dev/null || break
+        sleep 0.5
+    done
+    if test -z "$is_gateway_ready"; then
+        echo "error: PROXY=$gateway: the way did not open in $((attempt / 2)) s; the gateway's last words:" >&2
+        tail -n 12 "$rundir/gateway-said" | sed 's/^/       /' >&2
+        exit 1
+    fi
+
+    gateway_proxy=http://$gateway_ip:8118
+    for name in http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY; do
+        opts+=(--env "$name=$gateway_proxy")
+    done
+    opts+=(
+        --network "$gateway_net:ip=$gateway_box_ip"
+        --http-proxy=false
+        --env "no_proxy=localhost,127.0.0.1,::1"
+        --env "NO_PROXY=localhost,127.0.0.1,::1"
+        --env NODE_USE_ENV_PROXY=1
+        --env "AI_BOX_PROXY=${gateway_args[0]}"
+    )
 fi
 
 # What each of the flags below is for:

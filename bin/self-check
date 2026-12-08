@@ -444,7 +444,7 @@ if test -n "$deep"; then
         # check below: the answer must not depend on where this was run.
         # stdin is redirected, so bin/run asks for no tty and the output has
         # no \r\n; the tr stays for a bin/run invoked some other way.
-        if nested_line=$(cd "$deep_dir/nested" && env -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR \
+        if nested_line=$(cd "$deep_dir/nested" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR \
             REPOS_PICK= SOCKETS= AGENTS= "$scriptdir/run" docker run --rm alpine echo nested-ok 2>&1 </dev/null | tr -d '\r' | tail -1) \
             && test "$nested_line" = nested-ok; then
             ok_report "container inside box" "docker run works"
@@ -460,7 +460,7 @@ if test -n "$deep"; then
             if test "$attempt" = 2; then
                 fresh_token=
             fi
-            if ! fresh_line=$(env -u GIT -u REPOS -u REPOS_PICK -u SOCKETS -u AGENTDIR -u AGENTS -u MASK -u READONLY \
+            if ! fresh_line=$(env -u PROXY -u TOR -u GIT -u REPOS -u REPOS_PICK -u SOCKETS -u AGENTDIR -u AGENTS -u MASK -u READONLY \
                 FRESH=1 CODEX_API_KEY="$fresh_token" CODEX_ACCESS_TOKEN=ai-box-self-check \
                 OPENAI_API_KEY="$fresh_token" CLAUDE_CODE_OAUTH_TOKEN="$fresh_token" \
                 ANTHROPIC_API_KEY="$fresh_token" GEMINI_API_KEY="$fresh_token" XAI_API_KEY="$fresh_token" \
@@ -504,7 +504,7 @@ EOF
 
         # The checkout is a workspace that would reveal data/ through /app.
         # Podman copies the underlying files into tmpfs unless told not to.
-        if fresh_app_line=$(cd "$scriptdir/.." && env -u GIT -u REPOS -u REPOS_PICK -u SOCKETS -u AGENTDIR -u AGENTS -u MASK -u READONLY \
+        if fresh_app_line=$(cd "$scriptdir/.." && env -u PROXY -u TOR -u GIT -u REPOS -u REPOS_PICK -u SOCKETS -u AGENTDIR -u AGENTS -u MASK -u READONLY \
             FRESH=app CODEX_API_KEY=ai-box-self-check OPENAI_API_KEY=ai-box-self-check \
             CLAUDE_CODE_OAUTH_TOKEN=ai-box-self-check ANTHROPIC_API_KEY=ai-box-self-check \
             GEMINI_API_KEY=ai-box-self-check XAI_API_KEY=ai-box-self-check DEEPSEEK_API_KEY=ai-box-self-check \
@@ -536,7 +536,7 @@ EOF
         ln -s "$readonly_dir/note" "$readonly_dir/workspace/link"
         readonly_paths_ok=1
         for inside in /etc /agentdir/../x /app/./reference /app/reference:rw /app/link; do
-            if readonly_line=$(cd "$readonly_dir/workspace" && env -u GIT -u FRESH -u MASK \
+            if readonly_line=$(cd "$readonly_dir/workspace" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK \
                 REPOS_PICK= SOCKETS= AGENTS= AGENTDIR="$readonly_dir/note" READONLY="$inside" \
                 timeout 15 "$scriptdir/run" true 2>&1 </dev/null); then
                 readonly_paths_ok=
@@ -564,7 +564,7 @@ EOF
             exit 1
         ) &
         readonly_writer=$!
-        if readonly_line=$(cd "$readonly_dir/workspace" && env -u GIT -u FRESH -u MASK \
+        if readonly_line=$(cd "$readonly_dir/workspace" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK \
             REPOS_PICK= SOCKETS= AGENTS= AGENTDIR="$readonly_dir/note" \
             READONLY='/agentdir/messages /app/reference /agentdir/messages/' \
             timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
@@ -617,7 +617,7 @@ EOF
             git -C "$boundary_dir/repo" config core.hooksPath .hooks
             printf '#!/bin/sh\ntouch %q\n' "$boundary_dir/hook-ran" > "$boundary_dir/repo/.hooks/pre-commit"
             chmod +x "$boundary_dir/repo/.hooks/pre-commit"
-            if boundary_line=$(cd "$boundary_dir/repo" && env -u FRESH -u READONLY -u AGENTDIR \
+            if boundary_line=$(cd "$boundary_dir/repo" && env -u PROXY -u TOR -u FRESH -u READONLY -u AGENTDIR \
                 REPOS_PICK= SOCKETS= AGENTS= GIT=commit MASK=keys \
                 timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
 # Each step says its name first: the last line printed is the one that failed.
@@ -665,7 +665,7 @@ EOF
 
         # A folder that is no repository does not become one, and nothing
         # of the stand-in for .git is left when the box has ended.
-        if boundary_line=$(cd "$boundary_dir/plain" && env -u FRESH -u READONLY -u AGENTDIR -u GIT -u MASK \
+        if boundary_line=$(cd "$boundary_dir/plain" && env -u PROXY -u TOR -u FRESH -u READONLY -u AGENTDIR -u GIT -u MASK \
             REPOS_PICK= SOCKETS= AGENTS= \
             timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
 echo "failed: the box made .git in a folder that had none"
@@ -683,7 +683,7 @@ EOF
 
         # The box ends with bin/run: SIGTERM to the one ends the other.
         sleep_seconds=$((80000 + $$ % 6000))
-        ( cd "$boundary_dir/plain" && exec env -u FRESH -u READONLY -u AGENTDIR -u GIT -u MASK \
+        ( cd "$boundary_dir/plain" && exec env -u PROXY -u TOR -u FRESH -u READONLY -u AGENTDIR -u GIT -u MASK \
             REPOS_PICK= SOCKETS= AGENTS= "$scriptdir/run" sleep "$sleep_seconds" </dev/null >/dev/null 2>&1 ) &
         boundary_run=$!
         is_box_seen=
@@ -716,7 +716,7 @@ EOF
         # what the package layer tries, then a probe for every tool the
         # image records in /etc/ai-box/versions. A recorded tool with no
         # probe is said, so one added to the Dockerfile gets its probe too.
-        if tools_line=$(cd "$deep_dir/nested" && env -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR \
+        if tools_line=$(cd "$deep_dir/nested" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR \
             REPOS_PICK= SOCKETS= AGENTS= \
             timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
 export LC_ALL=C
@@ -802,7 +802,7 @@ EOF
         # controller is delegated must arrive, and the memory one with no
         # swap past it. The caller's PIDS, MEMORY and CPUS are left out, as
         # every setting above: the defaults are what is tried.
-        if limits_line=$(cd "$deep_dir/nested" && env -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR -u PIDS -u MEMORY -u CPUS \
+        if limits_line=$(cd "$deep_dir/nested" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR -u PIDS -u MEMORY -u CPUS \
             REPOS_PICK= SOCKETS= AGENTS= \
             timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
 # limit_read <file>: a limit of the box's own cgroup, "none" where the kernel
@@ -863,7 +863,7 @@ EOF
         echo secret > "$twice_dir/agents/one/documents/keys/key.pem"
         echo 'ref: refs/heads/main' > "$twice_dir/agents/two/.git/HEAD"
         twice_fault=
-        if ! twice_line=$(cd "$twice_dir/agents/one/documents" && env -u GIT -u FRESH -u READONLY \
+        if ! twice_line=$(cd "$twice_dir/agents/one/documents" && env -u PROXY -u TOR -u GIT -u FRESH -u READONLY \
             REPOS_PICK= SOCKETS= AGENTS="$twice_dir/agents" AGENTDIR="$twice_dir/agents/one" MASK=keys \
             timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
 # Each step says its name first: the last line printed is the one that failed.
@@ -886,7 +886,7 @@ EOF
             twice_fault="a .git folder was left behind in a folder that had none"
         fi
         if test -z "$twice_fault"; then
-            if ! twice_line=$(cd "$twice_dir/agents/two" && env -u GIT -u FRESH -u READONLY -u MASK \
+            if ! twice_line=$(cd "$twice_dir/agents/two" && env -u PROXY -u TOR -u GIT -u FRESH -u READONLY -u MASK \
                 REPOS_PICK= SOCKETS= AGENTS= AGENTDIR="$twice_dir/agents/two" \
                 timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
 echo "failed: .git is writable at /app"
@@ -905,7 +905,7 @@ EOF
             fi
         fi
         if test -z "$twice_fault"; then
-            if twice_line=$(cd "${XDG_RUNTIME_DIR:-/tmp}" && env -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR -u SSH_AUTH_SOCK \
+            if twice_line=$(cd "${XDG_RUNTIME_DIR:-/tmp}" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR -u SSH_AUTH_SOCK \
                 REPOS_PICK= SOCKETS= AGENTS= timeout 15 "$scriptdir/run" true 2>&1 </dev/null); then
                 twice_fault="a workspace that holds the run folder was not refused"
             elif test "${twice_line#*holds the folder of this run}" = "$twice_line"; then
