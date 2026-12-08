@@ -549,9 +549,9 @@ RUN install -d -o ubuntu -g ubuntu -m 0755 /home/ubuntu/.config /home/ubuntu/.co
 # the mounted host workspace.
 ENV XDG_RUNTIME_DIR=/run/user/1000
 
-# The gateway of GATEWAY=tor and GATEWAY=<server> (bin/run): Tor, ssh for the
+# The gateway of PROXY=tor and PROXY=<server> (bin/run): Tor, ssh for the
 # tunnel to your own server, and Privoxy, the HTTP proxy in front of either.
-# A box started with GATEWAY runs none of them; a second container of this
+# A box started with PROXY runs none of them; a second container of this
 # image does, the box's only way out. Late in the file, so adding them
 # rebuilds only the few layers below.
 RUN --mount=type=cache,target=/var/cache/apt \
