@@ -554,6 +554,11 @@ ENV XDG_RUNTIME_DIR=/run/user/1000
 # A box started with PROXY runs none of them; a second container of this
 # image does, the box's only way out. Late in the file, so adding them
 # rebuilds only the few layers below.
+#
+# hadolint's DL3001 holds that ssh has no use in a container. Here it is the
+# gateway's tunnel, and `ssh -V` shows it starts, as each tool's step does:
+# the rule is set aside for this step alone, by the comment right above RUN.
+# hadolint ignore=DL3001
 RUN --mount=type=cache,target=/var/cache/apt \
     --mount=type=cache,target=/var/lib/apt/lists \
     mv /etc/apt/apt.conf.d/docker-clean /tmp/docker-clean \
