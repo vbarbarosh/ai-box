@@ -1140,6 +1140,7 @@ case "$mode" in
             'Log notice stdout' \
             "Log notice file $dir/tor.log" \
             > "$dir/torrc"
+        echo "ai-box-gateway: starting Tor"
         tor -f "$dir/torrc" &
         waited+=($!)
         until grep -q 'Bootstrapped 100%' "$dir/tor.log" 2>/dev/null; do
@@ -1153,6 +1154,7 @@ case "$mode" in
         destination=$5
         # The first connection must succeed, or the gateway ends with ssh's
         # own words; one lost later is made again, while the box waits.
+        echo "ai-box-gateway: logging in to $destination as $user over ssh"
         (
             while true; do
                 ssh -N -l "$user" \
@@ -1196,6 +1198,7 @@ printf '%s\n' \
     'enable-remote-http-toggle 0' \
     'enable-edit-actions 0' \
     > "$dir/privoxy.conf"
+echo "ai-box-gateway: starting Privoxy"
 privoxy --no-daemon "$dir/privoxy.conf" &
 waited+=($!)
 until port_open "$gateway_ip" 8118; do
@@ -1244,24 +1247,61 @@ EOF
         fi
     fi
 
-    echo "ai-box: PROXY=$gateway: opening the way; the box starts once it is open" >&2
-    podman run --rm --pull=never --log-driver=none "${gateway_opts[@]}" \
+    # The wait is shown as it goes: the gateway's own steps and Tor's
+    # "Bootstrapped NN%" lines, the newest of them with the seconds so far,
+    # on one line a terminal rewrites in place; elsewhere a line for each
+    # step. Two minutes at most from the moment the container stands (its id
+    # file written, or its first line), then its last lines. Before that
+    # podman is still making it, which the first start after a build spends
+    # copying the image, as a box's first start does: no limit on that.
+    podman run --rm --pull=never --log-driver=none --cidfile "$rundir/gateway-cid" "${gateway_opts[@]}" \
         ai-box /run/gateway/gateway "${gateway_args[@]}" </dev/null >"$rundir/gateway-said" 2>&1 &
     gateway_pid=$!
+    gateway_time0=$SECONDS
+    gateway_time_up=
+    gateway_step_shown=
     is_gateway_ready=
-    for attempt in $(seq 240); do
+    while test -z "$gateway_time_up" || test $((SECONDS - gateway_time_up)) -lt 120; do
         if grep -qx 'ai-box-gateway: ready' "$rundir/gateway-said"; then
             is_gateway_ready=1
             break
         fi
         kill -0 "$gateway_pid" 2>/dev/null || break
+        if test -z "$gateway_time_up"; then
+            if test -s "$rundir/gateway-cid" || test -s "$rundir/gateway-said"; then
+                gateway_time_up=$SECONDS
+            fi
+        fi
+        gateway_step=$(sed -n \
+            -e 's/.*Bootstrapped \([0-9]*%\) ([^)]*): \(.*\)/Tor \1: \2/p' \
+            -e 's/^ai-box-gateway: //p' \
+            "$rundir/gateway-said" | tail -n 1)
+        if test -z "$gateway_step" && test -n "$gateway_time_up"; then
+            gateway_step="the gateway's container stands, no word from it yet"
+        elif test -z "$gateway_step"; then
+            gateway_step="making the gateway's container (after a build: copying the image)"
+        fi
+        if test -t 2; then
+            printf '\r\033[Kai-box: PROXY=%s: %s s, %s' "$gateway" "$((SECONDS - gateway_time0))" "$gateway_step" >&2
+        elif test "$gateway_step" != "$gateway_step_shown"; then
+            echo "ai-box: PROXY=$gateway: $gateway_step" >&2
+        fi
+        gateway_step_shown=$gateway_step
         sleep 0.5
     done
+    if test -t 2; then
+        printf '\r\033[K' >&2
+    fi
     if test -z "$is_gateway_ready"; then
-        echo "error: PROXY=$gateway: the way did not open in $((attempt / 2)) s; the gateway's last words:" >&2
-        tail -n 12 "$rundir/gateway-said" | sed 's/^/       /' >&2
+        echo "error: PROXY=$gateway: the way did not open in $((SECONDS - gateway_time0)) s; the gateway's last lines:" >&2
+        if test -s "$rundir/gateway-said"; then
+            tail -n 12 "$rundir/gateway-said" | sed 's/^/       /' >&2
+        else
+            echo "       (none: it said nothing)" >&2
+        fi
         exit 1
     fi
+    echo "ai-box: PROXY=$gateway: open in $((SECONDS - gateway_time0)) s" >&2
 
     gateway_proxy=http://$gateway_ip:8118
     for name in http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY; do

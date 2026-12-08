@@ -448,8 +448,10 @@ What follows from it:
   one, by name.
 - The box starts once the way is open: Tor bootstrapped (it starts from
   nothing each time, which takes a few seconds to a minute), or ssh logged
-  in. If it does not open in two minutes, `bin/run` stops with the
-  gateway's last lines.
+  in. `bin/run` shows the wait as it goes, on one line: the gateway's step,
+  Tor's percent, the seconds so far. If the way does not open within two
+  minutes of the gateway's start, `bin/run` stops with the gateway's last
+  lines.
 - When Tor, ssh or Privoxy ends, the gateway ends, and every connection of
   the box fails from then on. A lost ssh connection is made again after
   5 seconds; one that fails the first time ends the start.
