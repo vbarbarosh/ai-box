@@ -549,6 +549,25 @@ RUN install -d -o ubuntu -g ubuntu -m 0755 /home/ubuntu/.config /home/ubuntu/.co
 # the mounted host workspace.
 ENV XDG_RUNTIME_DIR=/run/user/1000
 
+# The gateway of GATEWAY=tor and GATEWAY=<server> (bin/run): Tor, ssh for the
+# tunnel to your own server, and Privoxy, the HTTP proxy in front of either.
+# A box started with GATEWAY runs none of them; a second container of this
+# image does, the box's only way out. Late in the file, so adding them
+# rebuilds only the few layers below.
+RUN --mount=type=cache,target=/var/cache/apt \
+    --mount=type=cache,target=/var/lib/apt/lists \
+    mv /etc/apt/apt.conf.d/docker-clean /tmp/docker-clean \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        openssh-client \
+        privoxy \
+        tor \
+    && mv /tmp/docker-clean /etc/apt/apt.conf.d/docker-clean \
+    && tor --version \
+    && privoxy --version \
+    && ssh -V \
+    && printf 'tor=%s\nprivoxy=%s\nopenssh-client=%s\n' "$(dpkg-query -W -f='${Version}' tor)" "$(dpkg-query -W -f='${Version}' privoxy)" "$(dpkg-query -W -f='${Version}' openssh-client)" >> /etc/ai-box/versions
+
 # =============================================================================
 # Local content
 #

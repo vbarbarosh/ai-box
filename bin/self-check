@@ -775,6 +775,9 @@ while IFS='=' read -r name _; do
             done ;;
         podman) tool_try podman --version; tool_try docker --version ;;
         podman-compose) tool_try podman-compose --version ;;
+        tor) tool_try tor --version ;;
+        privoxy) tool_try /usr/sbin/privoxy --version ;;
+        openssh-client) tool_try ssh -V ;;
         *) failures+=("$name: recorded in the image, no probe in bin/self-check") ;;
     esac
 done < /etc/ai-box/versions
