@@ -1,0 +1,89 @@
+#!/bin/bash
+
+# http://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin
+# http://redsymbol.net/articles/unofficial-bash-strict-mode
+set -o nounset -o errexit -o pipefail
+
+script=`realpath $0`
+scriptdir=`dirname $script`
+scriptname=`basename $script`
+
+case "${1:-}" in
+    "") ;;
+    -h|--help)
+        echo "usage: $scriptname"
+        echo "Measures the box's way out to the internet against speed.cloudflare.com,"
+        echo "through the gateway when the box was started with PROXY: the latency,"
+        echo "then the download and the upload, 10 seconds each at most, in Mbit/s:"
+        echo "up to 100 MB down and 1 GB up, mind a metered connection."
+        exit 0 ;;
+    *)
+        echo "usage: $scriptname   (no arguments; -h says what it does)" >&2
+        exit 1 ;;
+esac
+
+# Plain HTTPS by curl, so it honours https_proxy as the rest of the box does,
+# and a PROXY box measures Tor or the server. Cloudflare's speed test sends up
+# to 99999999 bytes and takes any amount; a transfer cut at 10 s still has its
+# speed, so a slow way and a fast one take the same time.
+url=https://speed.cloudflare.com
+is_failed=
+
+# format_speed <bytes per second>
+format_speed () {
+    awk -v b="$1" 'BEGIN { printf "%.1f Mbit/s", b * 8 / 1000000 }'
+}
+
+# format_amount <bytes> <seconds>
+format_amount () {
+    awk -v b="$1" -v s="$2" 'BEGIN { printf "%.1f MB in %.1f s", b / 1000000, s }'
+}
+
+echo "Speed of the way out (${AI_BOX_PROXY:-direct}), against $url:"
+echo
+
+# Six requests of nothing on one connection: the first opens it (through Tor,
+# a circuit too), the other five are the round trip alone, and the middle one
+# of them is the latency.
+latency_said=$(curl -s -m 60 -o /dev/null \
+    -w '%{exitcode} %{http_code} %{time_starttransfer} %{time_pretransfer} %{errormsg}\n' \
+    "$url/__down?bytes=0&n=[1-6]") || true
+latency_ms=$(echo "$latency_said" | awk '$2 == 200 { n++; if (n > 1) printf "%.0f\n", ($3 - $4) * 1000 }' | sort -n | sed -n 3p)
+if test -n "$latency_ms"; then
+    printf '    %-10s%s ms\n' latency "$latency_ms"
+else
+    read -r latency_exit latency_code _ _ latency_message <<< "$(echo "$latency_said" | tail -n 1)"
+    printf '    %-10sfailed: HTTP %s, curl %s %s\n' latency "$latency_code" "$latency_exit" "$latency_message"
+    is_failed=1
+fi
+
+down_said=$(curl -s -m 10 -o /dev/null \
+    -w '%{exitcode} %{http_code} %{size_download} %{speed_download} %{time_total} %{errormsg}' \
+    "$url/__down?bytes=99999999") || true
+read -r down_exit down_code down_bytes down_speed down_time down_message <<< "$down_said"
+if test "$down_code" = 200 && { test "$down_exit" = 0 || test "$down_exit" = 28; } && test "$down_bytes" -gt 0; then
+    printf '    %-10s%-16s%s\n' download "$(format_speed "$down_speed")" "$(format_amount "$down_bytes" "$down_time")"
+else
+    printf '    %-10sfailed: HTTP %s, curl %s %s\n' download "$down_code" "$down_exit" "$down_message"
+    is_failed=1
+fi
+
+# Zeros from a pipe, sent as they come: no file, and no wait for the server's
+# "100 Continue" before the first byte. An upload cut at 10 s has no answer,
+# so what was sent is what counts.
+up_said=$(head -c 1000000000 /dev/zero \
+    | curl -s -m 10 -H 'Expect:' -X POST -T - -o /dev/null \
+        -w '%{exitcode} %{http_code} %{size_upload} %{speed_upload} %{time_total} %{errormsg}' \
+        "$url/__up") || true
+read -r up_exit up_code up_bytes up_speed up_time up_message <<< "$up_said"
+if { test "$up_exit" = 28 || { test "$up_exit" = 0 && test "$up_code" = 200; }; } && test "$up_bytes" -gt 0; then
+    printf '    %-10s%-16s%s\n' upload "$(format_speed "$up_speed")" "$(format_amount "$up_bytes" "$up_time")"
+else
+    printf '    %-10sfailed: HTTP %s, curl %s %s\n' upload "$up_code" "$up_exit" "$up_message"
+    is_failed=1
+fi
+
+echo
+if test -n "$is_failed"; then
+    exit 1
+fi

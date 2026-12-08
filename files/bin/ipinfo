@@ -1,0 +1,93 @@
+#!/bin/bash
+
+# http://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin
+# http://redsymbol.net/articles/unofficial-bash-strict-mode
+set -o nounset -o errexit -o pipefail
+
+script=`realpath $0`
+scriptdir=`dirname $script`
+scriptname=`basename $script`
+
+case "${1:-}" in
+    "") ;;
+    -h|--help)
+        echo "usage: $scriptname"
+        echo "Shows the address the internet sees this box at: whether it is a Tor exit,"
+        echo "where it is and whose network, through the gateway when the box was started"
+        echo "with PROXY. Asks check.torproject.org and ipinfo.io."
+        exit 0 ;;
+    *)
+        echo "usage: $scriptname   (no arguments; -h says what it does)" >&2
+        exit 1 ;;
+esac
+
+# Plain HTTPS by curl, so it honours https_proxy as the rest of the box does.
+# Tor's own check gives the address and whether Tor knows it as an exit;
+# ipinfo.io is then asked about that address, so both lines speak of the same
+# one, though two requests through Tor may leave by two exits. When Tor's check
+# does not answer, ipinfo.io is asked about the address it sees.
+is_failed=
+
+echo "The box on the internet (way out: ${AI_BOX_PROXY:-direct}):"
+echo
+
+address=
+if tor_said=$(curl -fsS -m 30 https://check.torproject.org/api/ip 2>&1); then
+    case "$(jq -r '.IsTor' <<< "$tor_said" 2>/dev/null || true)" in
+        true)  tor_line=yes ;;
+        false) tor_line=no ;;
+        *)     tor_line="check.torproject.org answered no data: $(echo "$tor_said" | head -n 1 | cut -c1-60)" ;;
+    esac
+    address=$(jq -r '.IP // empty' <<< "$tor_said" 2>/dev/null || true)
+else
+    tor_line="check.torproject.org did not answer: $(echo "$tor_said" | tail -n 1)"
+fi
+if test "$tor_line" != yes && test "$tor_line" != no; then
+    is_failed=1
+fi
+
+info_url=https://ipinfo.io/json
+if test -n "$address"; then
+    info_url=https://ipinfo.io/$address/json
+fi
+is_info_answered=
+if info_said=$(curl -fsS -m 30 "$info_url" 2>&1); then
+    is_info_answered=1
+fi
+if test -n "$is_info_answered" && jq -e .ip <<< "$info_said" >/dev/null 2>&1; then
+    if test -z "$address"; then
+        address=$(jq -r .ip <<< "$info_said")
+    fi
+    place=$(jq -r '[.city, .region, .country] | map(select(. != null and . != "")) | join(", ")' <<< "$info_said")
+    network=$(jq -r '.org // ""' <<< "$info_said")
+    host_name=$(jq -r '.hostname // ""' <<< "$info_said")
+    time_zone=$(jq -r '.timezone // ""' <<< "$info_said")
+else
+    if test -n "$is_info_answered"; then
+        place="ipinfo.io answered no data: $(echo "$info_said" | head -n 1 | cut -c1-60)"
+    else
+        place="ipinfo.io did not answer: $(echo "$info_said" | tail -n 1)"
+    fi
+    network=
+    host_name=
+    time_zone=
+    is_failed=1
+fi
+
+printf '    %-11s%s\n' address "${address:-unknown}"
+printf '    %-11s%s\n' "Tor exit" "$tor_line"
+printf '    %-11s%s\n' place "$place"
+if test -n "$network"; then
+    printf '    %-11s%s\n' network "$network"
+fi
+if test -n "$host_name"; then
+    printf '    %-11s%s\n' "host name" "$host_name"
+fi
+if test -n "$time_zone"; then
+    printf '    %-11s%s\n' "time zone" "$time_zone"
+fi
+
+echo
+if test -n "$is_failed"; then
+    exit 1
+fi

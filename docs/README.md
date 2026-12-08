@@ -462,6 +462,10 @@ What follows from it:
 - Some services refuse Tor or ask it for a captcha, and an account signed in
   from ever-changing exit addresses may be asked to prove itself. Your own
   server keeps one address.
+- `ipinfo` and `speedtest` in the box show the way out as the box has it:
+  with `PROXY=tor` the exit's address, whether Tor knows it as one, its
+  country and network, and how fast Tor is at that moment. A service that
+  refuses the exit is named, with its answer, on the line that failed.
 - `bin/build` tries `PROXY=tor` in its last step, `bin/self-check --deep`:
   a box that reaches no address and looks up no name around the gateway,
   and that Tor's own check, `check.torproject.org`, sees coming from Tor.
@@ -641,6 +645,8 @@ catch, a bare SIGKILL above all, leaves the box running; `podman ps` and
 | `diskusage-warn` | the same, filtered to whatever is over 85% |
 | `now` | timestamp, for pasting into notes |
 | `diskperf` | how fast the disk under `$PWD` writes: two 400 MB files, removed after |
+| `ipinfo` | the address the internet sees the box at: a Tor exit or not, where it is, whose network; asks check.torproject.org and ipinfo.io |
+| `speedtest` | how fast the box's way out is: latency, then download and upload, 10 s each, at most 100 MB down and 1 GB up, against speed.cloudflare.com |
 | `showhomedir` | what the box's home holds |
 | `g` | recursive `ag` search: `g pattern` |
 | `templ` | the skeleton these scripts start from: `templ > new && vi new` |
