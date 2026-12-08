@@ -239,9 +239,12 @@ exit_cleanup () {
     if test "${#relays[@]}" -gt 0; then
         kill "${relays[@]}" 2>/dev/null || true
     fi
-    # The gateway goes with its network: rm -f stops what stands on it.
+    # The gateway goes with its network: rm -f stops what stands on it. In a
+    # session of its own, as the box's stop is: it takes a second or two,
+    # and a bin/run killed in the middle of it would leave the gateway
+    # running and the folders below in place.
     if test -n "$gateway_net"; then
-        podman network rm -f -t 2 "$gateway_net" >/dev/null 2>&1 || true
+        ( setsid podman network rm -f -t 2 "$gateway_net" </dev/null >/dev/null 2>&1 & )
     fi
     # Only ever an empty folder: rmdir leaves anything else alone. Not while
     # another box stands on the same workspace: removing the folder would
@@ -1082,18 +1085,38 @@ fi
 #
 # The box starts once Tor has bootstrapped or ssh is in. The gateway ends
 # when Tor, ssh or Privoxy ends, and the box's connections then fail: none
-# falls back to the direct way. Gateway and network go with bin/run; a network
-# a bin/run killed by SIGKILL left behind goes at the next start with PROXY.
+# falls back to the direct way. Gateway and network go with bin/run. What a
+# bin/run killed by SIGKILL left behind goes at the next start with PROXY,
+# once its box has ended: the box of a killed bin/run runs on, and keeps its
+# way out.
+#
+# With GIT=commit the relays stay what they are: a push or a pull is the
+# host's own, on the host's connection, and does not pass the gateway.
 if test -n "$gateway"; then
+    # A network is left over when its bin/run is gone (the folder of its run
+    # removed, or its process ended) and no box stands on it; the gateway,
+    # named as the network, is not a box. One made before the networks carried
+    # the process id is told by the folder alone.
     for name in $(podman network ls --format '{{.Name}}' 2>/dev/null | grep '^ai-box-gateway-' || true); do
         stale_rundir=$(podman network inspect --format '{{index .Labels "ai-box.rundir"}}' "$name" 2>/dev/null || true)
-        if test -n "$stale_rundir" && ! test -d "$stale_rundir"; then
-            podman network rm -f -t 0 "$name" >/dev/null 2>&1 || true
+        stale_pid=$(podman network inspect --format '{{index .Labels "ai-box.pid"}}' "$name" 2>/dev/null || true)
+        if test -z "$stale_rundir"; then
+            continue
         fi
+        if test -d "$stale_rundir"; then
+            if test -z "$stale_pid" || kill -0 "$stale_pid" 2>/dev/null; then
+                continue
+            fi
+            stale_boxes=$(podman ps --filter "network=$name" --format '{{.Names}}' 2>/dev/null | grep -vxF "$name" || true)
+            if test -n "$stale_boxes"; then
+                continue
+            fi
+        fi
+        podman network rm -f -t 0 "$name" >/dev/null 2>&1 || true
     done
 
     gateway_net=ai-box-gateway-${rundir##*.}
-    podman network create --internal --disable-dns --label "ai-box.rundir=$rundir" "$gateway_net" >/dev/null
+    podman network create --internal --disable-dns --label "ai-box.rundir=$rundir" --label "ai-box.pid=$$" "$gateway_net" >/dev/null
     gateway_subnet=$(podman network inspect --format '{{range .Subnets}}{{.Subnet}} {{end}}' "$gateway_net")
     gateway_subnet=${gateway_subnet%% *}
     case "$gateway_subnet" in
@@ -1250,10 +1273,14 @@ EOF
     # The wait is shown as it goes: the gateway's own steps and Tor's
     # "Bootstrapped NN%" lines, the newest of them with the seconds so far,
     # on one line a terminal rewrites in place; elsewhere a line for each
-    # step. Two minutes at most from the moment the container stands (its id
-    # file written, or its first line), then its last lines. Before that
-    # podman is still making it, which the first start after a build spends
-    # copying the image, as a box's first start does: no limit on that.
+    # step. The line is cut to the terminal's width: a longer one wraps, and
+    # the next would then rewrite its last row alone. Two minutes at most from
+    # the moment the container stands (its id file written), then its last
+    # lines. Before that podman is still making it, which the first start
+    # after a build spends copying the image, as a box's first start does: no
+    # limit on that, and a warning of podman's own does not start the count.
+    # The file of what it said is made first: the loop reads it at once.
+    : > "$rundir/gateway-said"
     podman run --rm --pull=never --log-driver=none --cidfile "$rundir/gateway-cid" "${gateway_opts[@]}" \
         ai-box /run/gateway/gateway "${gateway_args[@]}" </dev/null >"$rundir/gateway-said" 2>&1 &
     gateway_pid=$!
@@ -1267,10 +1294,8 @@ EOF
             break
         fi
         kill -0 "$gateway_pid" 2>/dev/null || break
-        if test -z "$gateway_time_up"; then
-            if test -s "$rundir/gateway-cid" || test -s "$rundir/gateway-said"; then
-                gateway_time_up=$SECONDS
-            fi
+        if test -z "$gateway_time_up" && test -s "$rundir/gateway-cid"; then
+            gateway_time_up=$SECONDS
         fi
         gateway_step=$(sed -n \
             -e 's/.*Bootstrapped \([0-9]*%\) ([^)]*): \(.*\)/Tor \1: \2/p' \
@@ -1282,7 +1307,13 @@ EOF
             gateway_step="making the gateway's container (after a build: copying the image)"
         fi
         if test -t 2; then
-            printf '\r\033[Kai-box: PROXY=%s: %s s, %s' "$gateway" "$((SECONDS - gateway_time0))" "$gateway_step" >&2
+            gateway_columns=
+            read -r _ gateway_columns < <(stty size <&2 2>/dev/null) || true
+            case "$gateway_columns" in
+                ""|0|*[!0-9]*) gateway_columns=80 ;;
+            esac
+            gateway_line="ai-box: PROXY=$gateway: $((SECONDS - gateway_time0)) s, $gateway_step"
+            printf '\r\033[K%s' "${gateway_line:0:$((gateway_columns - 1))}" >&2
         elif test "$gateway_step" != "$gateway_step_shown"; then
             echo "ai-box: PROXY=$gateway: $gateway_step" >&2
         fi
@@ -1302,6 +1333,9 @@ EOF
         exit 1
     fi
     echo "ai-box: PROXY=$gateway: open in $((SECONDS - gateway_time0)) s" >&2
+    if test -n "$is_git_relayed"; then
+        echo "ai-box: PROXY=$gateway: GIT=commit pushes and pulls on this host's own connection, not through the gateway" >&2
+    fi
 
     gateway_proxy=http://$gateway_ip:8118
     for name in http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY; do
@@ -1448,10 +1482,14 @@ fi
 # is written there is no container yet, and the signal goes to podman run.
 # Ctrl-C with a terminal never gets here: the tty is raw and the box sees
 # the keystroke. Only a bare SIGKILL to bin/run leaves the box running.
+# With PROXY the gateway's network goes in the same detached command, after
+# the box: a bin/run killed while it waits for the box to stop leaves no
+# gateway behind.
 box_stop () {
     trap '' HUP INT TERM
     if test -s "$rundir/cid"; then
-        ( setsid podman stop --time 3 "$(cat "$rundir/cid")" </dev/null >/dev/null 2>&1 & )
+        ( setsid bash -c 'podman stop --time 3 "$1"; test -z "$2" || podman network rm -f -t 2 "$2"' \
+            bash "$(cat "$rundir/cid")" "$gateway_net" </dev/null >/dev/null 2>&1 & )
     else
         kill -TERM "$box_pid" 2>/dev/null
     fi

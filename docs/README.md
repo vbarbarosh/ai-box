@@ -437,8 +437,8 @@ server, with Privoxy in front of either. The box gets `http_proxy`,
 What follows from it:
 
 - What honours the proxy variables works as before: `curl`, `git` over
-  HTTPS, `npm`, `pip`, `apt`, the agent CLIs, Chrome, the inner engine's
-  pulls. Names are resolved at the far end, by Tor or by your server.
+  HTTPS, `npm`, `pip`, the agent CLIs, Chrome, the inner engine's pulls.
+  Names are resolved at the far end, by Tor or by your server.
 - What does not honour them fails at once and goes nowhere else: `git` over
   ssh, a name looked up in the box, UDP and `ping`. Nothing falls back to
   the direct way.
@@ -446,12 +446,15 @@ What follows from it:
   among them, and the default `~/sockets` is not mounted: a service of the
   host would be a way out past the gateway. `SOCKETS=<dir>` still mounts
   one, by name.
+- `GIT=commit` stays what it is: a push or a pull from the box is the host's
+  own, on the host's connection and from its address, not through the
+  gateway. `bin/run` says so at the start.
 - The box starts once the way is open: Tor bootstrapped (it starts from
   nothing each time, which takes a few seconds to a minute), or ssh logged
-  in. `bin/run` shows the wait as it goes, on one line: the gateway's step,
-  Tor's percent, the seconds so far. If the way does not open within two
-  minutes of the gateway's start, `bin/run` stops with the gateway's last
-  lines.
+  in. `bin/run` shows the wait as it goes, on one line cut to the
+  terminal's width: the gateway's step, Tor's percent, the seconds so far,
+  then `open in N s`. If the way does not open within two minutes of the
+  gateway's start, `bin/run` stops with the gateway's last lines.
 - When Tor, ssh or Privoxy ends, the gateway ends, and every connection of
   the box fails from then on. A lost ssh connection is made again after
   5 seconds; one that fails the first time ends the start.
@@ -461,6 +464,8 @@ What follows from it:
 
 Through your server, the gateway runs `ssh` with your `~/.ssh` read-only
 and your ssh-agent when one runs; the box sees neither, only Privoxy's port.
+The box then reaches what your server reaches, as a program started there
+would: the server's own network, and what listens on its 127.0.0.1.
 It needs:
 
 - `ssh` on the host: the login name is the one `ssh -G` resolves there;
@@ -469,9 +474,10 @@ It needs:
   none;
 - `AllowTcpForwarding` on the server (OpenSSH's default).
 
-The gateway and its network go when `bin/run` ends. After a bare `kill -9`
-of `bin/run` they stay, and the next start with `PROXY` or `TOR` removes
-them.
+The gateway and its network go when `bin/run` ends, also when it is ended
+by a signal and killed a moment later. After a bare `kill -9` of `bin/run`
+they stay, as the box does, which keeps its way out; once that box has
+ended, the next start with `PROXY` or `TOR` removes them.
 
 ### Where the box keeps its state
 
