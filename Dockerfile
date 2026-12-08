@@ -259,10 +259,12 @@ RUN --mount=type=cache,target=/home/ubuntu/.cache/pip,uid=1000,gid=1000 \
 
 USER root
 
-# Ubuntu ships phpredis 5.3.7, which throws "Redis server went away" when
-# Redis::setOption() is called before connect(). Applications that set options
-# on a fresh client need 6.x, so build the current PECL release.
-RUN redis_version="$(curl -fsSL https://pecl.php.net/rest/r/redis/latest.txt | tr -d '[:space:]')" \
+# Ubuntu 24.04 shipped phpredis 5.3.7, which throws "Redis server went away"
+# when Redis::setOption() is called before connect(). Applications that set
+# options on a fresh client need 6.x; 26.04 ships 6.2.0, so build the current
+# PECL release, a step ahead. stable.txt, not latest.txt: PECL's latest is the
+# newest upload of any kind, and a release candidate (6.4.0RC2) came in by it.
+RUN redis_version="$(curl -fsSL https://pecl.php.net/rest/r/redis/stable.txt | tr -d '[:space:]')" \
     && yes '' | pecl install "redis-${redis_version}" \
     && php_version="$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')" \
     && echo extension=redis.so > "/etc/php/${php_version}/mods-available/redis.ini" \
