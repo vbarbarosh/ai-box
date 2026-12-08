@@ -355,7 +355,7 @@ RUN { curl -fsSL https://api.github.com/repos/ast-grep/ast-grep/releases/latest 
     && echo "ast-grep=${ast_grep_version}" >> /etc/ai-box/versions
 
 # The only ImageMagick in the image is ImageMagick's own AppImage. Ubuntu
-# 26.04 ships 7.1.2-18, 17 releases behind it; 24.04 shipped 6, which answers
+# 26.04 ships 7.1.2-18, 19 releases behind it; 24.04 shipped 6, which answers
 # to `convert` and has no `magick` at all, so having both meant which one you
 # got depended on which name you typed. No apt package; the AppImage is
 # unpacked because the container has no FUSE.
@@ -373,8 +373,12 @@ RUN { curl -fsSL https://api.github.com/repos/ast-grep/ast-grep/releases/latest 
 # root unpacks: the chmod opens the tree to the box's user. The probes run as
 # that user, for root walks into a closed folder and the build passed with an
 # ImageMagick no box could start.
-ARG IMAGEMAGICK_VERSION=7.1.2-35
-RUN magick_asset="ImageMagick-${IMAGEMAGICK_VERSION}-gcc-x86_64.AppImage" \
+#
+# A release carries one AppImage, named by the architecture alone. Up to
+# 7.1.2-35 there were two, -gcc-x86_64 and -clang-x86_64: a version below
+# 7.1.2-36 finds no file by the name here, and the step says so.
+ARG IMAGEMAGICK_VERSION=7.1.2-37
+RUN magick_asset="ImageMagick-${IMAGEMAGICK_VERSION}-x86_64.AppImage" \
     && magick_digest="$(curl -fsSL "https://api.github.com/repos/ImageMagick/ImageMagick/releases/tags/${IMAGEMAGICK_VERSION}" | jq -r --arg name "${magick_asset}" '.assets[] | select(.name == $name) | .digest // empty')" \
     && { test -n "${magick_digest}" || { echo "error: GitHub's API gave no digest for ${magick_asset}: no such release, or its limit of 60 requests an hour for an address with no token; wait and build again" >&2; exit 1; }; } \
     && curl -fsSL "https://github.com/ImageMagick/ImageMagick/releases/download/${IMAGEMAGICK_VERSION}/${magick_asset}" -o /tmp/magick.AppImage \
