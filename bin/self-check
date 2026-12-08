@@ -17,12 +17,13 @@ PURPLE="\e[35m" CYAN="\e[36m" WHITE="\e[37m" RESET="\e[0m"
 #
 #   bin/self-check            checks the host
 #   bin/self-check --deep     also starts boxes: a container inside one, the
-#                             boundary, the image's tools as the box's user
+#                             boundary, the image's tools as the box's user,
+#                             the one way out of PROXY=tor (needs Tor's network)
 #   bin/self-check --versions also lists what the image was built with
 
 usage_print () {
     echo "usage: $scriptname              report what the host has and lacks"
-    echo "       $scriptname --deep       also start boxes: a container inside one, the boundary, the tools"
+    echo "       $scriptname --deep       also start boxes: a container inside one, the boundary, the tools, PROXY=tor"
     echo "       $scriptname --versions   also list what the image was built with"
     echo "Exits non-zero when a required item is missing."
 }
@@ -917,6 +918,52 @@ EOF
             ok_report "a folder mounted twice" "hidden and read-only at each path; the run folder kept out"
         else
             missing_report required "a folder mounted twice" "$twice_fault"
+        fi
+
+        # PROXY=tor, tried as an agent's box has it. Around the gateway the
+        # box reaches no address and looks up no name; through it, Tor's own
+        # check says the request came from Tor. It needs the Tor network, so
+        # on a host that cannot reach it the build fails here, with the
+        # gateway's last line. PROXY=<server> needs a server and is not tried.
+        if proxy_line=$(cd "$deep_dir/nested" && env -u PROXY -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR \
+            REPOS_PICK= SOCKETS= AGENTS= TOR=1 \
+            timeout 300 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
+# Each step says its name first: the last line printed is the one that failed.
+echo "failed: the box was not told its way out is Tor"
+test "${AI_BOX_PROXY:-}" = tor
+echo "failed: an address was reached around the gateway"
+if curl --noproxy '*' -s -m 10 -o /dev/null http://1.1.1.1/; then
+    exit 1
+fi
+echo "failed: a name was looked up around the gateway"
+if timeout 20 getent hosts check.torproject.org >/dev/null; then
+    exit 1
+fi
+echo "failed: no answer through the gateway"
+said=$(curl -fsS -m 60 https://check.torproject.org/api/ip)
+echo "failed: an answer through the gateway, not from Tor: $said"
+case "$said" in
+    *'"IsTor":true'*) ;;
+    *) exit 1 ;;
+esac
+echo proxy-ok
+EOF
+        ) && test "$(echo "$proxy_line" | tr -d '\r' | tail -1)" = proxy-ok; then
+            proxy_open=$(echo "$proxy_line" | tr -d '\r' | sed -n 's/^ai-box: PROXY=tor: \(open in [0-9]* s\)$/\1/p' | tail -1)
+            ok_report "PROXY=tor" "${proxy_open:-open}; nothing around the gateway, Tor through it"
+        else
+            proxy_status=$?
+            # bin/run's own error, when it stopped, beside the last line said;
+            # 124 is timeout's, when bin/run had to be stopped.
+            proxy_said=$(echo "$proxy_line" | tr -d '\r')
+            proxy_fault=$(echo "$proxy_said" | tail -1 | sed 's/^ *//')
+            proxy_stop_line=$(echo "$proxy_said" | grep -m 1 '^error: ' || true)
+            if test -n "$proxy_stop_line" && test "$proxy_stop_line" != "$proxy_fault"; then
+                proxy_fault="$proxy_stop_line $proxy_fault"
+            elif test "$proxy_status" = 124; then
+                proxy_fault="no end in 300 s, stopped at: $proxy_fault"
+            fi
+            missing_report required "PROXY=tor" "${proxy_fault:-the box said nothing}"
         fi
     else
         missing_report optional "container inside box" "no image yet; bin/build"

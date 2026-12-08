@@ -71,7 +71,8 @@ bin/self-check     # report what is here and what is not; --deep also starts
                    # boxes: a container inside one, the boundary tried from
                    # inside (.git, the masks, the relay, a folder mounted
                    # twice, the end), the image's tools started as the
-                   # box's user, and the box's limits read from inside
+                   # box's user, the box's limits read from inside, and
+                   # PROXY=tor's one way out, which needs Tor's network
 bin/build          # build the image (tag: ai-box), fill data/extras, check it
                    # with self-check --deep; a build that does not finish
                    # leaves the previous image as it was
@@ -461,6 +462,12 @@ What follows from it:
 - Some services refuse Tor or ask it for a captcha, and an account signed in
   from ever-changing exit addresses may be asked to prove itself. Your own
   server keeps one address.
+- `bin/build` tries `PROXY=tor` in its last step, `bin/self-check --deep`:
+  a box that reaches no address and looks up no name around the gateway,
+  and that Tor's own check, `check.torproject.org`, sees coming from Tor.
+  It adds the time Tor takes to open, and needs Tor's network: on a host
+  that cannot reach it the build fails there with the gateway's last line,
+  and the previous image stays `ai-box`. `PROXY=<server>` is not tried.
 
 Through your server, the gateway runs `ssh` with your `~/.ssh` read-only
 and your ssh-agent when one runs; the box sees neither, only Privoxy's port.
