@@ -15,13 +15,13 @@ the old one, never a change inside it:
 data/extras/
   versions                     what is here, one name=version a line
   ms-playwright/ubuntu26.04/   a folder per Ubuntu release, for its WebKit
-    chromium-1255/             Playwright 1.65.1's revisions, as Playwright names them
+    chromium-1255/             Playwright 1.65.2's revisions, as Playwright names them
     chromium_headless_shell-1255/
     firefox-1572/
     webkit-2388/
     chromium-1228/             Playwright 1.61.1's, for projects that pin it
     chromium_headless_shell-1228/
-  cypress/16.2.1/
+  cypress/16.5.0/
   huggingface/                 faster-whisper-small, in Hugging Face's own layout
   chrome/
     154.0.8037.97/             unpacked from the .deb

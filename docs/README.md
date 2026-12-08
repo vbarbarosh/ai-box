@@ -474,7 +474,7 @@ data/extras/
                     WebKit is built for it; in it chromium-1255/ with its
                     headless shell, firefox-1572/, webkit-2388/, and
                     1.61.1's chromium-1228/ with its own
-  cypress/          16.3.0/
+  cypress/          16.5.0/
   huggingface/      the whisper model
   chrome/           155.0.8059.39-1/, current -> 155.0.8059.39-1
   npm/              2.1.329-0.171.0-0.3.329-1.6.0/ (claude-code, codex,
