@@ -668,6 +668,36 @@ Two more, from `files/bin.ai/`, are in `/usr/local/bin`: `tts [--voice NAME]
 needs the network), and `transcribe <file>...` turns the speech of an audio or
 video file into text, with `--plain`, `--lang` and `--model`.
 
+### Installing a package
+
+There is no sudo in the box. Ubuntu's packages install with `apt-install`:
+
+```bash
+apt-install ffmpeg imagemagick
+```
+
+It runs `apt-get update`, then `apt-get install -y --no-install-recommends`,
+as root, and nothing else. It is the box's one way to root, so it takes
+package names alone (an option, a file, a version, or a name ending in `-`,
+which apt-get reads as "remove", is refused) and drops the caller's
+environment before apt-get starts, keeping only the proxy `PROXY` gave the
+box: `APT_CONFIG` alone would hand apt-get a hook to run as root. It is a
+small C program with the setuid bit, `files/apt-install.c`, since Linux
+ignores the bit on a script.
+
+- What it installs lands in the box's own `/usr`, `/etc` and `/var` and ends
+  with the box. A tool every box needs belongs in the Dockerfile.
+- The image keeps no package lists, so the first `apt-install` in a box
+  fetches them, about 28 MB.
+- Root in the box is not root on the host: it is the first id of your
+  `/etc/subuid` range, with the box's capabilities and no more (no mounts,
+  no network settings); apt-install starts apt-get in `/`, away from
+  `/app`. The install scripts of Ubuntu's signed packages run as that root,
+  and a package may bring a setuid program of its own into the box.
+- Agents learn of it two ways: Claude Code reads `/etc/claude-code/CLAUDE.md`
+  in every session, and that file says so; and `sudo` in the box is a script
+  that answers `sudo apt-get install x` with `apt-install x`.
+
 There is no database server in the image. MySQL, Redis and MinIO run as
 containers, and `bin/images mysql:8.0 redis:7 minio/minio` on the host puts
 their images in the shared store so `docker run` inside needs no pull.
@@ -793,6 +823,8 @@ of it; ai-box ships none, and the box runs with no seccomp filter at all.
 `unmask=ALL` is in the same category: the inner runtime mounts a fresh
 `/proc` for every container it starts, and the kernel refuses that while any
 part of the box's own `/proc` is masked, so a narrower unmask is not enough.
+ai-box adds one way to the box's own root, `apt-install`, and it only
+installs Ubuntu's packages ([Installing a package](#installing-a-package)).
 The box also has full outbound network; the agent needs registries and APIs.
 That reaches the host's own services too, those that listen beyond
 127.0.0.1 (`host.containers.internal`), your LAN, and on a cloud machine its

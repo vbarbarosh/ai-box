@@ -588,8 +588,22 @@ RUN --mount=type=cache,target=/var/cache/apt \
 COPY --chown=1000:1000 --chmod=0755 files/bin/ /home/ubuntu/bin/
 
 # Tools the assistant reaches for: `tts` speaks narration, `transcribe` reads it
-# back out of a recording, `google-chrome` starts the Chrome in /opt/extras.
+# back out of a recording, `google-chrome` starts the Chrome in /opt/extras,
+# `sudo` says there is none and names apt-install instead.
 COPY --chown=0:0 --chmod=0755 files/bin.ai/ /usr/local/bin/
+
+# apt-install, the box's one way to root: it installs Ubuntu's packages and
+# does nothing else (its source says how). Linux ignores the setuid bit on a
+# script, so it is C, built here; the source stays beside it for any agent to
+# read.
+COPY --chown=0:0 --chmod=0644 files/apt-install.c /usr/local/src/apt-install.c
+RUN gcc -O2 -Wall -Wextra -Werror -o /usr/local/bin/apt-install /usr/local/src/apt-install.c \
+    && chmod 4755 /usr/local/bin/apt-install \
+    && /usr/local/bin/apt-install --help > /dev/null
+
+# Claude Code reads this file in every session, wherever it starts: the line
+# about apt-install reaches every Claude in every box.
+COPY --chown=0:0 --chmod=0644 files/claude-code/CLAUDE.md /etc/claude-code/CLAUDE.md
 
 # A drop-in, not a replacement: overwriting /etc/containers/containers.conf
 # discards the distro's own settings (helper binary paths among them) and the

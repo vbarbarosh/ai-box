@@ -72,6 +72,11 @@ jobs:
         with:
           dockerfile: Dockerfile
 
+      # apt-install is the box's one setuid-root program: compiled as the
+      # Dockerfile compiles it, every warning an error.
+      - name: gcc
+        run: gcc -O2 -Wall -Wextra -Werror -c -o /dev/null files/apt-install.c
+
       - name: node --check, python compile
         run: |
           node --check bin/usage

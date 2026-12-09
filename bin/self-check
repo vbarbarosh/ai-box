@@ -18,12 +18,13 @@ PURPLE="\e[35m" CYAN="\e[36m" WHITE="\e[37m" RESET="\e[0m"
 #   bin/self-check            checks the host
 #   bin/self-check --deep     also starts boxes: a container inside one, the
 #                             boundary, the image's tools as the box's user,
-#                             the one way out of PROXY=tor (needs Tor's network)
+#                             apt-install (needs Ubuntu's archive), the one way
+#                             out of PROXY=tor (needs Tor's network)
 #   bin/self-check --versions also lists what the image was built with
 
 usage_print () {
     echo "usage: $scriptname              report what the host has and lacks"
-    echo "       $scriptname --deep       also start boxes: a container inside one, the boundary, the tools, PROXY=tor"
+    echo "       $scriptname --deep       also start boxes: a container inside one, the boundary, the tools, apt-install, PROXY=tor"
     echo "       $scriptname --versions   also list what the image was built with"
     echo "Exits non-zero when a required item is missing."
 }
@@ -797,6 +798,52 @@ EOF
             ok_report "tools as the box's user" "${tools_last#tools-ok }"
         else
             missing_report required "tools as the box's user" "$(echo "$tools_line" | tr -d '\r' | tail -1)"
+        fi
+
+        # apt-install, the box's one way to root, tried as an agent would:
+        # what it must refuse first, then a real install of GNU hello with
+        # the caller's APT_CONFIG naming a hook that must not run. The first
+        # install in a box fetches Ubuntu's package lists, so the archive has
+        # to be reachable.
+        apt_dir=$deep_dir/apt
+        mkdir -p "$apt_dir"
+        if apt_line=$(cd "$apt_dir" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR \
+            REPOS_PICK= SOCKETS= AGENTS= \
+            timeout 300 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
+# Each step says its name first: the last line printed is the one that failed.
+echo "failed: apt-install is not setuid root"
+test "$(stat -c '%U %a' /usr/local/bin/apt-install)" = "root 4755"
+echo "failed: apt-install took an option"
+if apt-install -o APT::Update::Pre-Invoke::=true hello >/dev/null 2>&1; then
+    exit 1
+fi
+echo "failed: apt-install took a file"
+if apt-install ./hello.deb >/dev/null 2>&1; then
+    exit 1
+fi
+echo "failed: apt-install took a removal"
+if apt-install hello- >/dev/null 2>&1; then
+    exit 1
+fi
+echo "failed: sudo does not name apt-install"
+sudo apt-get install hello 2>&1 | grep -q 'apt-install hello'
+printf 'APT::Update::Pre-Invoke { "touch /tmp/apt-hook-ran"; };\n' > /tmp/apt-hook.conf
+if ! APT_CONFIG=/tmp/apt-hook.conf apt-install hello > /tmp/apt-install.log 2>&1; then
+    echo "failed: apt-install hello: $(grep -m 1 '^E:' /tmp/apt-install.log || tail -n 1 /tmp/apt-install.log)"
+    exit 1
+fi
+echo "failed: apt-install ran the hook of the caller's APT_CONFIG"
+test ! -e /tmp/apt-hook-ran
+echo "failed: hello does not start as the box's user"
+hello > /dev/null
+echo "failed: apt-install left a file in /app that is not ubuntu's"
+test -z "$(find /app -not -user ubuntu -print -quit)"
+echo apt-install-ok
+EOF
+        ) && test "$(echo "$apt_line" | tr -d '\r' | tail -1)" = apt-install-ok; then
+            ok_report "apt-install as the box's user" "names only, the caller's environment dropped, hello installed"
+        else
+            missing_report required "apt-install as the box's user" "$(echo "$apt_line" | tr -d '\r' | tail -1)"
         fi
 
         # The limits bin/run gives a box, read from inside one: a limit whose

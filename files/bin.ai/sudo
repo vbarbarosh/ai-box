@@ -1,0 +1,38 @@
+#!/bin/bash
+
+# http://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin
+# http://redsymbol.net/articles/unofficial-bash-strict-mode
+set -o nounset -o errexit -o pipefail
+
+script=`realpath $0`
+scriptdir=`dirname $script`
+scriptname=`basename $script`
+
+# The box has no sudo: its one way to root is apt-install, which installs
+# Ubuntu's packages and does nothing else. `sudo apt-get install <package>`
+# is what an agent tries first, so it is answered with the command that
+# does it, for the same packages.
+
+words=()
+for arg in "$@"; do
+    case "$arg" in
+        -*) ;;
+        *) words+=("$arg") ;;
+    esac
+done
+
+packages=()
+case "${words[0]-}" in
+    apt|apt-get|/usr/bin/apt|/usr/bin/apt-get)
+        if test "${words[1]-}" = install; then
+            packages=("${words[@]:2}")
+        fi ;;
+esac
+
+echo "sudo: there is no sudo in this box; Ubuntu's packages install with apt-install" >&2
+if test "${#packages[@]}" -gt 0; then
+    echo "    apt-install ${packages[*]}" >&2
+else
+    echo "    apt-install <package>..." >&2
+fi
+exit 1
