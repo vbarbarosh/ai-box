@@ -811,6 +811,9 @@ EOF
             REPOS_PICK= SOCKETS= AGENTS= \
             timeout 300 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
 # Each step says its name first: the last line printed is the one that failed.
+# What in /app is not the box's user's before apt-install runs: bin/run's own
+# read-only folder at /app/.git where the workspace has no repository.
+not_ubuntu_before=$(find /app -not -user ubuntu -print | sort)
 echo "failed: apt-install is not setuid root"
 test "$(stat -c '%U %a' /usr/local/bin/apt-install)" = "root 4755"
 echo "failed: apt-install took an option"
@@ -837,7 +840,11 @@ test ! -e /tmp/apt-hook-ran
 echo "failed: hello does not start as the box's user"
 hello > /dev/null
 echo "failed: apt-install left a file in /app that is not ubuntu's"
-test -z "$(find /app -not -user ubuntu -print -quit)"
+not_ubuntu_after=$(find /app -not -user ubuntu -print | sort)
+if test "$not_ubuntu_after" != "$not_ubuntu_before"; then
+    echo "failed: apt-install left a file in /app that is not ubuntu's: $(comm -13 <(echo "$not_ubuntu_before") <(echo "$not_ubuntu_after") | head -n 1)"
+    exit 1
+fi
 echo apt-install-ok
 EOF
         ) && test "$(echo "$apt_line" | tr -d '\r' | tail -1)" = apt-install-ok; then
