@@ -299,12 +299,12 @@ case "$warm_status" in
         exit "$warm_status" ;;
 esac
 
-# The browsers, the whisper model, Chrome and the two agent CLIs live in
-# data/extras, not in the image (notes/extras.md). The new image fills it:
-# what is there at the right version costs nothing, so a daily build fetches
-# only a new Claude or Codex, and the first build of a week (REFRESH) also a
-# new Chrome. Its own week stamp, written when the fill succeeds, so a failed
-# fill takes the new Chrome on the next build. Same mapping as bin/run, so the
+# The browsers, the whisper model, Chrome, the agent CLIs and the Claude
+# Agent SDK live in data/extras (notes/extras.md). The new image fills it.
+# A daily build refreshes the CLI and SDK installation only when a version
+# changes. The first build of a week (REFRESH) also checks for a new Chrome.
+# Only a successful fill writes the week stamp, so the next build checks
+# Chrome again if the fill failed. Same mapping as bin/run, so the
 # files land owned by you, and the id-mapped copy above is the one this reuses.
 # With IMAGE_ID it skips its probes when the image, agents and Chrome are the
 # last fill's.

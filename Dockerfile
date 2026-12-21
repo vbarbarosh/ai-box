@@ -21,7 +21,7 @@ ARG TZ=Europe/Chisinau
 # that uses it. An ARG is part of every RUN below it, so one declared here
 # would expire the package layer at each bump.
 
-# The browsers, the speech model and the two agent CLIs are not in the image:
+# The browsers, the speech model and the agent CLIs are not in the image:
 # they live in data/extras on the host, which bin/build fills (extras-fill)
 # and bin/run mounts at /opt/extras. These variables are how every tool finds
 # them; notes/extras.md has the design. Playwright's browsers have a folder
@@ -178,9 +178,9 @@ USER ubuntu
 # npm's download cache is retained by BuildKit for later builds but is not
 # committed to the image. The browsers themselves are extras-fill's: neither
 # Puppeteer nor Cypress downloads one here.
-ARG PLAYWRIGHT_VERSION=1.65.2
-ARG PUPPETEER_VERSION=26.0.0
-ARG CYPRESS_VERSION=16.5.0
+ARG PLAYWRIGHT_VERSION=1.66.1
+ARG PUPPETEER_VERSION=26.3.0
+ARG CYPRESS_VERSION=16.6.0
 RUN --mount=type=cache,target=/home/ubuntu/.npm,uid=1000,gid=1000 \
     PUPPETEER_SKIP_DOWNLOAD=true CYPRESS_INSTALL_BINARY=0 npm install --global --no-audit --no-fund \
         "playwright@${PLAYWRIGHT_VERSION}" \
@@ -524,7 +524,7 @@ ENV PLAYWRIGHT_PINNED_VERSION=1.61.1
 
 # What lives in data/extras is recorded by extras-fill in a file of its own,
 # in the same format; this line points there.
-RUN echo '# browsers, speech model, claude, codex: /opt/extras/versions' >> /etc/ai-box/versions
+RUN echo '# browsers, speech model, agent CLIs and SDK: /opt/extras/versions' >> /etc/ai-box/versions
 
 # The mountpoint for the read-only shared image store. Both storage configs
 # name it, so it has to exist even when nothing is mounted over it -- otherwise

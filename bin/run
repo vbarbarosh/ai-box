@@ -186,11 +186,10 @@ if test -z "$fresh"; then
     test -s "$data/claude.json" || echo '{}' > "$data/claude.json"
 fi
 
-# The browsers, the whisper model, Chrome and both agent CLIs are not in the
-# image: bin/build fills data/extras with them (notes/extras.md), the agents
-# first. Without the agents there is nothing to start; without the rest the
-# box starts, and says so once, since a broken browser must not keep you from
-# your agents.
+# bin/build fills data/extras with the agent CLIs and the Claude Agent SDK
+# first, then the browsers, Chrome and the whisper model (notes/extras.md).
+# Only the agents are required at startup. A broken browser should trigger
+# one warning and still let you run an agent.
 if ! test -x "$data/extras/npm/current/bin/claude"; then
     echo "error: no agent CLIs in $data/extras -- fill it with:" >&2
     echo "         $scriptdir/build" >&2

@@ -543,7 +543,7 @@ rebuild, the daily path, leave `data/` alone.
 ### Browsers, model and agent CLIs
 
 They are not in the image. Playwright's browsers, Cypress's Electron, the
-whisper model, Chrome and the two agent CLIs are 3.5 GB of the 6 the image
+whisper model, Chrome and the three agent CLIs are 3.5 GB of the 6 the image
 used to be, and they change at their own pace: the CLIs daily, the rest
 weekly or less. So they live in `data/extras`, each under its version:
 
@@ -551,13 +551,13 @@ weekly or less. So they live in `data/extras`, each under its version:
 data/extras/
   versions          what is here, name=version, as in /etc/ai-box/versions
   ms-playwright/    ubuntu26.04/, a folder for each Ubuntu release, whose
-                    WebKit is built for it; in it chromium-1255/ with its
-                    headless shell, firefox-1572/, webkit-2388/, and
+                    WebKit is built for it; in it chromium-1260/ with its
+                    headless shell, firefox-1589/, webkit-2413/, and
                     1.61.1's chromium-1228/ with its own
-  cypress/          16.5.0/
+  cypress/          16.6.0/
   huggingface/      the whisper model
-  chrome/           155.0.8059.39-1/, current -> 155.0.8059.39-1
-  npm/              2.1.329-0.171.0-0.3.329-1.6.0/ (claude-code, codex,
+  chrome/           159.0.8154.112-1/, current -> 159.0.8154.112-1
+  npm/              2.1.353-0.179.0-0.3.353-1.10.0/ (claude-code, codex,
                     claude-agent-sdk and pi), current -> ...
 ```
 
