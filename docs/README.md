@@ -103,10 +103,10 @@ GIT=commit bin/run claude
                    # ...letting the agent commit, tag, push and pull the
                    # branch you are on, through the host; see Commit, push
                    # and pull
+TOR=1 bin/run claude
 PROXY=tor bin/run claude
-                   # ...every connection of the box through Tor, and none
-                   # around it; TOR=1 for short; see All traffic through Tor
-                   # or your server
+                   # ...either command sends every connection of the box
+                   # through Tor. See All traffic through Tor or your server
 PROXY=me@my-vps bin/run claude
                    # ...the same through your own server, over ssh, as if
                    # the box ran there
@@ -421,7 +421,8 @@ What it needs:
 ### All traffic through Tor or your server
 
 ```bash
-PROXY=tor bin/run claude         # through Tor; TOR=1 is the same
+TOR=1 bin/run claude             # through Tor
+PROXY=tor bin/run claude         # same as TOR=1
 PROXY=me@my-vps bin/run claude   # through your server, over ssh
 ```
 
