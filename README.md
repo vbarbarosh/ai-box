@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/cover-dark.png">
-  <img alt="ai-box" src="img/cover.png">
+  <img alt="Project cover" src="img/cover.png">
 </picture>
 
 # ai-box
