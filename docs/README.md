@@ -630,9 +630,18 @@ the background and, on SIGHUP, SIGTERM or SIGINT (the terminal closed, a
 `kill`, Visual Agency ending an agent), stops the container: SIGTERM to its
 init, SIGKILL 3 s later. The stop is detached from `bin/run`, so it finishes
 even when `bin/run` is killed meanwhile, as Visual Agency does 3 s after its
-SIGTERM. The box's exit status is `bin/run`'s. Only a signal `bin/run` cannot
-catch, a bare SIGKILL above all, leaves the box running; `podman ps` and
-`podman stop` then.
+SIGTERM. The box's exit status is `bin/run`'s.
+
+`bin/run` ends as soon as the box has: the container is removed after it,
+detached too, with the gateway and its network under `PROXY`. A removal
+deletes all the box wrote outside its mounts, its own containers' images
+among them: under a second for most boxes, half a minute for one that ran
+for days. With `podman run --rm` the terminal stayed open for all of it,
+keys echoed and Ctrl-C lost on a box already gone.
+
+Only a signal `bin/run` cannot catch, a bare SIGKILL above all, leaves the
+box running, and once it ends, in `podman ps -a`; `podman stop` and
+`podman rm` then.
 
 ### Helpers on the `PATH`
 

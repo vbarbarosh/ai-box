@@ -235,17 +235,56 @@ rundir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/ai-box.XXXXXX")
 relays=()
 git_placeholder=
 gateway_net=
+is_box_removing=
+
+# The box is removed after bin/run has ended, so its terminal closes as soon
+# as the box has. A removal deletes all the box wrote outside its mounts:
+# under a second for most boxes, 35 s for one that ran containers of its own
+# for two days. `podman run --rm` held the terminal open all that time, its
+# keys echoed and Ctrl-C lost: conmon waits for its cleanup to remove the
+# box, and podman run waits for conmon.
+#
+# Once a run: from box_stop on a signal, else as bin/run leaves. The box is
+# stopped first, then removed once bin/run is gone or a zombie: a removal
+# holds the box's lock, and exit_cleanup's `podman ps` would wait for it. In
+# a session of its own, so it runs on when bin/run is killed meanwhile.
+#
+# With PROXY the gateway goes after the box, then its network, the box made
+# or not. The gateway is removed by its name, the network's, before the
+# network: `podman network rm -f` stops it, and its own --rm cleanup then
+# races the network's teardown, which left the network behind.
+box_remove () {
+    local box_id=
+    if test -n "$is_box_removing"; then
+        return 0
+    fi
+    # Read here, not in the command below: a background command's words are
+    # made in the background, after exit_cleanup has removed the run folder.
+    if test -s "$rundir/cid"; then
+        box_id=$(cat "$rundir/cid")
+    fi
+    if test -z "$box_id" && test -z "$gateway_net"; then
+        return 0
+    fi
+    is_box_removing=1
+    ( setsid bash -c '
+        test -z "$1" || podman stop --time 3 "$1"
+        while read -r _ _ state _ < "/proc/$3/stat" && test "$state" != Z; do
+            sleep 0.2
+        done
+        test -z "$1" || podman rm -f -v "$1"
+        if test -n "$2"; then
+            podman rm -f -t 2 "$2"
+            podman network rm -f "$2"
+        fi
+    ' bash "$box_id" "$gateway_net" "$$" </dev/null >/dev/null 2>&1 & )
+}
+
 exit_cleanup () {
     if test "${#relays[@]}" -gt 0; then
         kill "${relays[@]}" 2>/dev/null || true
     fi
-    # The gateway goes with its network: rm -f stops what stands on it. In a
-    # session of its own, as the box's stop is: it takes a second or two,
-    # and a bin/run killed in the middle of it would leave the gateway
-    # running and the folders below in place.
-    if test -n "$gateway_net"; then
-        ( setsid podman network rm -f -t 2 "$gateway_net" </dev/null >/dev/null 2>&1 & )
-    fi
+    box_remove
     # Only ever an empty folder: rmdir leaves anything else alone. Not while
     # another box stands on the same workspace: removing the folder would
     # take the mount from under it, and its /app/.git would be writable.
@@ -1112,7 +1151,9 @@ if test -n "$gateway"; then
                 continue
             fi
         fi
-        podman network rm -f -t 0 "$name" >/dev/null 2>&1 || true
+        # The gateway first, then the network, as box_remove does.
+        podman rm -f -t 0 "$name" >/dev/null 2>&1 || true
+        podman network rm -f "$name" >/dev/null 2>&1 || true
     done
 
     gateway_net=ai-box-gateway-${rundir##*.}
@@ -1399,7 +1440,7 @@ fi
 # host's own services beyond 127.0.0.1 among it), and with GIT=commit the
 # relays, each running one fixed script there with no hook.
 
-box=(podman run --rm -i "${tty[@]}" \
+box=(podman run -i "${tty[@]}" \
     --cidfile "$rundir/cid" \
     --pull=never \
     --log-driver=none \
@@ -1477,19 +1518,17 @@ fi
 # the shell, SIGTERM to the rest, SIGKILL 3 s later) and went on writing to
 # its note beside the next agent. So podman runs in the background here, and
 # SIGHUP, SIGTERM or SIGINT to bin/run stops the container: SIGTERM to its
-# init, SIGKILL 3 s later. The stop is detached, in a session of its own, so
-# it finishes when bin/run is killed in the middle of it. Before the id file
-# is written there is no container yet, and the signal goes to podman run.
-# Ctrl-C with a terminal never gets here: the tty is raw and the box sees
-# the keystroke. Only a bare SIGKILL to bin/run leaves the box running.
-# With PROXY the gateway's network goes in the same detached command, after
-# the box: a bin/run killed while it waits for the box to stop leaves no
-# gateway behind.
+# init, SIGKILL 3 s later. The stop is box_remove's, detached, so it
+# finishes, and the box and the gateway go, when bin/run is killed in the
+# middle of it. Before the id file is written there is no container yet,
+# and the signal goes to podman run. Ctrl-C with a terminal never gets here:
+# the tty is raw and the box sees the keystroke. Only a bare SIGKILL to
+# bin/run leaves the box running, and once it ends, in `podman ps -a` until
+# `podman rm`.
 box_stop () {
     trap '' HUP INT TERM
     if test -s "$rundir/cid"; then
-        ( setsid bash -c 'podman stop --time 3 "$1"; test -z "$2" || podman network rm -f -t 2 "$2"' \
-            bash "$(cat "$rundir/cid")" "$gateway_net" </dev/null >/dev/null 2>&1 & )
+        box_remove
     else
         kill -TERM "$box_pid" 2>/dev/null
     fi
