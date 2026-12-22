@@ -97,8 +97,12 @@ function usage_json_file_load(filename, agent)
     try {
         return JSON.parse(contents);
     }
-    catch (error) {
-        throw new Error(`Could not parse ${format_data_path(filename)}: ${error.message}`);
+    catch {
+        // The parser's message quotes the text around the fault, and here that
+        // text is a sign-in.
+        const parse_error = new Error(`${format_data_path(filename)} is not valid JSON.`);
+        parse_error.hints = [`\`bin/run ${agent}\` and log in again.`];
+        throw parse_error;
     }
 }
 
@@ -496,8 +500,8 @@ function visible_length_of(value)
 }
 
 // A message as lines no wider than width: broken between words, and inside
-// a word longer than a line. A message may hold line breaks of its own, as
-// JSON.parse's does; they are spaces here.
+// a word longer than a line. A message may hold line breaks of its own; they
+// are spaces here.
 function lines_from_text_wrapped(text, width)
 {
     const out = [];
