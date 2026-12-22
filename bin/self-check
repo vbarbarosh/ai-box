@@ -681,6 +681,7 @@ EOF
         echo secret > "$boundary_dir/vendor/.env"
         echo secret > "$boundary_dir/repo/.env"
         echo secret > "$boundary_dir/repo/api/.env"
+        mkfifo "$boundary_dir/repo/api/.env.pipe"
         echo secret > "$boundary_dir/repo/keys/key.pem"
         echo template > "$boundary_dir/repo/.env.example"
         echo one > "$boundary_dir/repo/a.txt"
@@ -708,6 +709,8 @@ echo "failed: .env at the top is in sight"
 test ! -s /app/.env
 echo "failed: a nested .env is in sight"
 test ! -s /app/api/.env
+echo "failed: a .env that is a named pipe is in sight"
+test ! -p /app/api/.env.pipe
 echo "failed: a folder named in MASK is in sight"
 test -z "$(ls -A /app/keys)"
 echo "failed: /repos does not show the repositories"

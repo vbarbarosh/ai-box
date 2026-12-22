@@ -424,12 +424,13 @@ fi
 # with the file in plain sight. Not an error: one MASK may serve many projects.
 
 # env_files_print <folder>... [-maxdepth <n>]: the .env and .env.* files under
-# them, each ended by a NUL, the templates left out.
+# them, each ended by a NUL, the templates left out. A file here is whatever is
+# no folder: a password manager puts a named pipe there and answers who reads.
 env_files_print () {
     find "$@" -xdev -mindepth 1 \( -name node_modules -o -name vendor -o -name .git \) -prune \
         -o \( -name .env -o -name '.env.*' \) \
         ! -name '*.example' ! -name '*.sample' ! -name '*.template' ! -name '*.dist' \
-        \( -type f -o -type l \) -print0 2>/dev/null || true
+        ! -type d -print0 2>/dev/null || true
 }
 
 # mask_mount <path in the box> <path on the host>: a file reads as /dev/null,
@@ -460,7 +461,10 @@ masked_paths=()
 if test -n "$workspace"; then
     while IFS= read -r -d '' env_file; do
         env_file="${env_file#"$workspace"/}"
-        test -f "$workspace/$env_file" || continue
+        # A link that leads nowhere, or to a folder.
+        if ! test -e "$workspace/$env_file" || test -d "$workspace/$env_file"; then
+            continue
+        fi
         mask_mount "/app/$env_file" "$workspace/$env_file"
         masked_paths+=("$env_file")
     done < <(env_files_print "$workspace")
@@ -488,7 +492,7 @@ if test -n "$workspace"; then
                         continue 2 ;;
                 esac
             done
-            if ! test -f "$workspace/$mask_path" && ! test -d "$workspace/$mask_path"; then
+            if ! test -e "$workspace/$mask_path"; then
                 echo "ai-box: MASK: no $mask_path in the workspace, skipped" >&2
                 continue
             fi
@@ -881,7 +885,9 @@ fi
 # workspace does, at any depth. What MASK hides at /app is hidden here as
 # well, further down, with every folder that stands in the box twice.
 while IFS= read -r -d '' env_file; do
-    test -f "$env_file" || continue
+    if ! test -e "$env_file" || test -d "$env_file"; then
+        continue
+    fi
     mask_mount "/repos/${env_file#"$repos"/}" "$env_file"
 done < <(
     # The whole of REPOS shows what lies beside the repositories too.

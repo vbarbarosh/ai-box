@@ -226,7 +226,7 @@ See [the official Codex login reference](https://learn.chatgpt.com/docs/develope
 |---|---|---|
 | `$PWD` → `/app` | rw | the project |
 | `$PWD/.git` | **ro** | mounted over the writable workspace, always, and with it a folder beside it that a `.git` file names. Where the workspace has none, an empty read-only folder stands there, so the box cannot make a repository of it: `git init` is yours, on the host. The folder is empty and gone when the box ends |
-| `.env`, `.env.*` in `$PWD`, at any depth | hidden | each replaced with `/dev/null`, so they never enter the box; not searched for in a `node_modules`, `vendor` or `.git` below it, and taken at the start: one made later is in sight, one you save later is not. `.env.example`, `.sample`, `.template` and `.dist` stay, as templates. `MASK="a.pem keys"` hides more, files and folders, patterns too: a folder reads as empty. A name it cannot hide (not there, outside the workspace) gets a line on stderr and the box starts without it |
+| `.env`, `.env.*` in `$PWD`, at any depth | hidden | each replaced with `/dev/null`, so they never enter the box; not searched for in a `node_modules`, `vendor` or `.git` below it, and taken at the start: one made later is in sight, one you save later is not. A named pipe in its place, which 1Password puts there, is hidden as a file is. `.env.example`, `.sample`, `.template` and `.dist` stay, as templates, and so does a folder of that name, which a Python environment often is. `MASK="a.pem keys"` hides more, files and folders, patterns too: a folder reads as empty. A name it cannot hide (not there, outside the workspace) gets a line on stderr and the box starts without it |
 | `~/repos` → `/repos` | ro | or `$REPOS` when set; set but empty, no `/repos`. `REPOS_PICK="a b"` mounts only those repositories of it, each at `/repos/<name>`, a missing or symlinked one skipped with a line on stderr; set but empty, no `/repos`. Every `.env` and `.env.*` in it is hidden as the workspace's are, at any depth, and so is what `MASK` hides, wherever the workspace shows here too |
 | `~/sockets` → `/sockets` | ro | or `$SOCKETS` when set; set but empty, no `/sockets`; with `PROXY` or `TOR` only when named. The host's sockets for the box to talk to: read-only still connects, and the folder is mounted rather than each socket, so a service that starts again with a new socket is still reached |
 | `$AGENTDIR` → `/agentdir` | rw | an agent's folder of Visual Agency, when `AGENTDIR` is set |
@@ -291,7 +291,7 @@ again, a folder of `READONLY` put there anew. A mount goes with the file or
 folder it stands on, so `bin/run` looks at the box's mounts every two seconds
 and makes the missing ones again; until then the new one is open to the box. A
 `.git` you remove and do not make again leaves its place to the box: end the
-box first.
+box first. A named pipe put there anew is not hidden again: start another box.
 
 `.git` may be a file that names the repository. A folder it names in the
 workspace is read-only as `.git` is (a bare clone with its worktrees around
