@@ -46,9 +46,11 @@ async function main()
 
     // toFile() takes a directory and writes audio.mp3 inside it, and it fails
     // when that directory does not exist yet. The staging directory sits beside
-    // the output file so the result can be renamed instead of copied.
-    const stage = path.join(path.dirname(path.resolve(args.out)), `.tts-${process.pid}`);
-    fs.mkdirSync(stage, {recursive: true});
+    // the output file so the result can be renamed instead of copied, and it is
+    // a new one: it is removed at the end with all it holds.
+    const dir = path.dirname(path.resolve(args.out));
+    fs.mkdirSync(dir, {recursive: true});
+    const stage = fs.mkdtempSync(path.join(dir, '.tts-'));
     try {
         const written = await tts.toFile(stage, text);
         fs.renameSync(written.audioFilePath, args.out);
