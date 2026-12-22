@@ -263,6 +263,18 @@ function format_claude_limit_label(limit)
         || limit.kind.replaceAll('_', ' ');
 }
 
+// A window of ChatGPT's is named by its length, not by its place: an account
+// may have the weekly one alone, and then it stands first. An answer with no
+// length keeps the name of the place.
+function format_gpt_window_label(window, label_of_place)
+{
+    const seconds = Number(window.limit_window_seconds);
+    if (!(seconds > 0)) {
+        return label_of_place;
+    }
+    return (seconds < 86_400) ? 'Current session' : 'All models';
+}
+
 function format_money(value)
 {
     if (!value || (typeof value.amount_minor !== 'number')) {
@@ -365,21 +377,21 @@ function usage_blocks_from_gpt_usage(usage)
 {
     const out = [];
 
-    const current_session = usage.rate_limit?.primary_window;
-    if (current_session) {
+    const primary_window = usage.rate_limit?.primary_window;
+    if (primary_window) {
         out.push(usage_meter_block_from_values(
-            'Current session',
-            current_session.used_percent,
-            current_session.reset_at,
+            format_gpt_window_label(primary_window, 'Current session'),
+            primary_window.used_percent,
+            primary_window.reset_at,
         ));
     }
 
-    const all_models = usage.rate_limit?.secondary_window;
-    if (all_models) {
+    const secondary_window = usage.rate_limit?.secondary_window;
+    if (secondary_window) {
         out.push(usage_meter_block_from_values(
-            'All models',
-            all_models.used_percent,
-            all_models.reset_at,
+            format_gpt_window_label(secondary_window, 'All models'),
+            secondary_window.used_percent,
+            secondary_window.reset_at,
         ));
     }
 
