@@ -44,7 +44,11 @@ esac
 
 # The box is safe because podman runs it as you, with no more rights than
 # you have. As root the same command line is a privileged container.
-if test "$(id -u)" -eq 0; then
+#
+# What bash knows or reads by itself is asked of no program, here and below:
+# each one costs a start 3 to 8 ms. A folder's real path is: for // bash says
+# //, and what is refused below is compared with /.
+if test "$EUID" -eq 0; then
     echo "error: run it as yourself, not as root: the box is rootless" >&2
     exit 1
 fi
@@ -193,7 +197,7 @@ image_absent_print () {
 # keeps its history and rewrites its config without touching whatever you run
 # outside it. (Running bin/run from this repo therefore shows the box its own
 # state at /app/data -- the same files, not a copy.)
-data="$(dirname "$scriptdir")/data"
+data=${scriptdir%/*}/data
 
 # Undotted on this side of the mount: nothing here is hidden from the person
 # who owns it, and `ls data/` should show what the box is keeping. They land
@@ -203,7 +207,9 @@ data="$(dirname "$scriptdir")/data"
 # agents want files. Create them as `{}` rather than let that happen: an
 # empty one is not JSON, and claude reports it corrupted ("Unexpected EOF").
 if test -z "$fresh"; then
-    mkdir -p "$data/codex" "$data/claude"
+    if ! test -d "$data/codex" || ! test -d "$data/claude"; then
+        mkdir -p "$data/codex" "$data/claude"
+    fi
     test -s "$data/codex.json" || echo '{}' > "$data/codex.json"
     test -s "$data/claude.json" || echo '{}' > "$data/claude.json"
 fi
@@ -286,7 +292,7 @@ box_remove () {
     # Read here, not in the command below: a background command's words are
     # made in the background, after exit_cleanup has removed the run folder.
     if test -s "$rundir/cid"; then
-        box_id=$(cat "$rundir/cid")
+        box_id=$(<"$rundir/cid")
     fi
     if test -z "$box_id" && test -z "$gateway_net"; then
         return 0
@@ -385,7 +391,7 @@ done
 # put its own in the way, and that is refused.
 git_file_follow () {
     local path name written real place is_inside=
-    path=$(cat "$workspace/.git")
+    path=$(<"$workspace/.git")
     path=${path%$'\r'}
     case "$path" in
         "gitdir: "?*) path=${path#gitdir: } ;;
@@ -1263,11 +1269,13 @@ done
 #   PIDS    default 4096
 #   MEMORY  default three quarters of the host's RAM, swap included
 #   CPUS    default unlimited
-controllers=$(cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers" 2>/dev/null || true)
+controllers=
+{ read -r controllers < "/sys/fs/cgroup/user.slice/user-$EUID.slice/user@$EUID.service/cgroup.controllers"; } 2>/dev/null || true
 is_delegated () { case " $controllers " in *" $1 "*) return 0 ;; esac; return 1; }
 
 pids=${PIDS:-4096}
-memory=${MEMORY:-$(awk '/^MemTotal:/ { printf "%dm", $2 * 3 / 4 / 1024 }' /proc/meminfo)}
+read -r _ memory_total _ < /proc/meminfo
+memory=${MEMORY:-$((memory_total * 3 / 4 / 1024))m}
 cpus=${CPUS:-0}
 
 if test "$pids" != 0 && is_delegated pids; then
@@ -1679,7 +1687,8 @@ box=(podman run -i "${tty[@]}" \
 # time, by a lock on the folder, so a line is in one file: never in two, never
 # in none. Where the lines cannot be moved they stay, and the start goes on.
 run_log=$data/logs/run.log
-run_line="[$(date '+%F %T %Z')]$(printf ' %q' "${box[@]}")"
+printf -v run_line ' %q' "${box[@]}"
+printf -v run_line '[%(%F %T %Z)T]%s' -1 "$run_line"
 
 # run_log_split <month>: the lines of other months leave run.log, in the
 # order they have. A line with no date goes with the line before it.
@@ -1688,7 +1697,7 @@ run_log_split () {
     local first_month
     local split_dir
     local part
-    first_month=$(head -c 8 "$run_log" 2>/dev/null) || return 0
+    { read -r -N 8 first_month < "$run_log"; } 2>/dev/null || return 0
     first_month=${first_month#\[}
     case "$first_month" in
         "$month") return 0 ;;
@@ -1715,9 +1724,10 @@ run_log_split () {
 }
 
 if ! {
-    mkdir -p "$data/logs" && (
+    { test -d "$data/logs" || mkdir -p "$data/logs"; } && (
         flock -w 5 9 2>/dev/null || true
-        run_log_split "$(date +%Y-%m)" || true
+        printf -v run_month '%(%Y-%m)T' -1
+        run_log_split "$run_month" || true
         echo "$run_line" >> "$run_log"
     ) 9< "$data/logs"
 } 2>/dev/null; then
@@ -1771,16 +1781,16 @@ protection_keep () {
     local -A mounted=()
     local -A host_roots=([/app]=$workspace [/repos]=${repos:-} [/agentdir]=$agentdir [/agents]=${agents:-})
     cd /
-    until test -s "$rundir/pid"; do
-        kill -0 "$box_pid" || return 0
-        sleep 0.2
-    done
-    pid=$(cat "$rundir/pid")
-    box_id=$(cat "$rundir/cid")
-    # A folder before what lies in it, so that its mount comes under theirs.
-    mapfile -d '' -t names < <(printf '%s\0' "${!protected_kinds[@]}" | LC_ALL=C sort -z)
     # A read with nothing to come waits as sleep does, and starts no program.
     exec {tick}<> <(:)
+    until test -s "$rundir/pid"; do
+        kill -0 "$box_pid" || return 0
+        read -r -t 0.2 -u "$tick" || true
+    done
+    pid=$(<"$rundir/pid")
+    box_id=$(<"$rundir/cid")
+    # A folder before what lies in it, so that its mount comes under theirs.
+    mapfile -d '' -t names < <(printf '%s\0' "${!protected_kinds[@]}" | LC_ALL=C sort -z)
     # The table is gone when the box is.
     while mapfile -t mounts < "/proc/$pid/mountinfo"; do
         # In a table that is as it was, only the names it did not have.
