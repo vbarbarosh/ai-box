@@ -270,6 +270,10 @@ is_box_removing=
 # holds the box's lock, and exit_cleanup's `podman ps` would wait for it. In
 # a session of its own, so it runs on when bin/run is killed meanwhile.
 #
+# From /: podman does not start in a folder that is gone, and the workspace may
+# be deleted while the box runs, or as it ends. So does all of bin/run that
+# calls podman once the box has started.
+#
 # With PROXY the gateway goes after the box, then its network, the box made
 # or not. The gateway is removed by its name, the network's, before the
 # network: `podman network rm -f` stops it, and its own --rm cleanup then
@@ -289,6 +293,7 @@ box_remove () {
     fi
     is_box_removing=1
     ( setsid bash -c '
+        cd /
         test -z "$1" || podman stop --time 3 "$1"
         while read -r _ _ state _ < "/proc/$3/stat" && test "$state" != Z; do
             sleep 0.2
@@ -311,6 +316,7 @@ exit_cleanup () {
     # take the mount from under it, and its /app/.git would be writable.
     if test -n "$git_placeholder"; then
         boxes_count=$(
+            cd /
             for id in $(podman ps --quiet 2>/dev/null); do
                 podman inspect --format '{{range .Mounts}}{{if eq .Destination "/app"}}{{.Source}}{{end}}{{end}}' "$id" 2>/dev/null || true
             done | grep -cxF "$workspace" || true
@@ -1762,6 +1768,7 @@ protection_keep () {
     local fields=() mounts=() names=() paths=() unmounted=() wanted=() mounts_last=
     local -A mounted=()
     local -A host_roots=([/app]=$workspace [/repos]=${repos:-} [/agentdir]=$agentdir [/agents]=${agents:-})
+    cd /
     until test -s "$rundir/pid"; do
         kill -0 "$box_pid" || return 0
         sleep 0.2
@@ -1835,9 +1842,10 @@ protection_keep () {
 # A read-only one is made read-only aside, where the box cannot reach, before
 # it is put there. Programs go by their full paths, since the box can write a
 # folder of its PATH; a pipe put in the place would hold the open for ever,
-# hence the timeout.
+# hence the timeout. And from /, since a deleted workspace is gone in the box
+# too.
 protection_mount () {
-    podman exec --privileged --user 0 "$1" /usr/bin/timeout 10 /bin/sh -c '
+    podman exec --privileged --user 0 --workdir / "$1" /usr/bin/timeout 10 /bin/sh -c '
         aside=/run/ai-box-protect
         /bin/mkdir -p "$aside/folder"
         : > "$aside/file"
