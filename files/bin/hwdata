@@ -14,9 +14,11 @@ echo
 if test $(dpkg --print-architecture) == arm64; then
     echo "   CPU: arm64"
 else
-    cpu_count="$(cat /proc/cpuinfo | grep "physical id" | sort | uniq | wc -l)"
-    cpu_cores="$(cat /proc/cpuinfo | grep "siblings" | uniq | tr -d ' ' | cut -d: -f2)"
-    cpu_type="$(cat /proc/cpuinfo | grep "model name" | uniq | tr -s ' ' | cut -d: -f2)"
+    # Not every processor names all three: some virtual machines have no
+    # "physical id", and a grep that finds nothing would end the script.
+    cpu_count="$(cat /proc/cpuinfo | grep "physical id" | sort | uniq | wc -l || true)"
+    cpu_cores="$(cat /proc/cpuinfo | grep "siblings" | uniq | tr -d ' ' | cut -d: -f2 || true)"
+    cpu_type="$(cat /proc/cpuinfo | grep "model name" | uniq | tr -s ' ' | cut -d: -f2 || true)"
 
     if [ "$cpu_count" -gt 0 ] ; then
         for i in $(seq 1 $cpu_count) ; do
@@ -30,7 +32,7 @@ else
             fi
         done
     else
-        echo "   CPU: $cpu_type"
+        echo "   CPU:${cpu_type:- $(uname -m)}"
     fi
 fi
 
