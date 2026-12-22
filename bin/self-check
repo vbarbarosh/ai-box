@@ -1222,9 +1222,14 @@ EOF
         # check says the request came from Tor. It needs the Tor network, so
         # on a host that cannot reach it the build fails here, with the
         # gateway's last line. PROXY=<server> needs a server and is not tried.
-        if proxy_line=$(cd "$deep_dir/nested" && env -u PROXY -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR \
-            REPOS_PICK= SOCKETS= AGENTS= TOR=1 \
-            timeout 300 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
+        # Some of Tor's relays drop the connection, and each gateway goes
+        # through others: where only the answer is missing another box is
+        # tried, three in all. A way around the gateway is never tried again.
+        for proxy_try in 1 2 3; do
+            proxy_status=0
+            proxy_line=$(cd "$deep_dir/nested" && env -u PROXY -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR \
+                REPOS_PICK= SOCKETS= AGENTS= TOR=1 \
+                timeout 300 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
 # Each step says its name first: the last line printed is the one that failed.
 echo "failed: the box was not told its way out is Tor"
 test "${AI_BOX_PROXY:-}" = tor
@@ -1245,14 +1250,22 @@ case "$said" in
 esac
 echo proxy-ok
 EOF
-        ) && test "$(echo "$proxy_line" | tr -d '\r' | tail -1)" = proxy-ok; then
-            proxy_open=$(echo "$proxy_line" | tr -d '\r' | sed -n 's/^ai-box: PROXY=tor: \(open in [0-9]* s\)$/\1/p' | tail -1)
+            ) || proxy_status=$?
+            proxy_said=$(echo "$proxy_line" | tr -d '\r')
+            if test "$(echo "$proxy_said" | grep '^failed: \|^error: ' | tail -1)" != "failed: no answer through the gateway"; then
+                break
+            fi
+            if test "$proxy_try" -lt 3; then
+                printf '  %s%-9s%s %-26s %s%s%s\n' "$yellow" again "$reset" "PROXY=tor" \
+                    "$dim" "the answer was lost in Tor; trying another gateway" "$reset"
+            fi
+        done
+        if test "$(echo "$proxy_said" | tail -1)" = proxy-ok; then
+            proxy_open=$(echo "$proxy_said" | sed -n 's/^ai-box: PROXY=tor: \(open in [0-9]* s\)$/\1/p' | tail -1)
             ok_report "PROXY=tor" "${proxy_open:-open}; nothing around the gateway, Tor through it"
         else
-            proxy_status=$?
             # bin/run's own error, when it stopped, beside the last line said;
             # 124 is timeout's, when bin/run had to be stopped.
-            proxy_said=$(echo "$proxy_line" | tr -d '\r')
             proxy_fault=$(echo "$proxy_said" | tail -1 | sed 's/^ *//')
             proxy_stop_line=$(echo "$proxy_said" | grep -m 1 '^error: ' || true)
             if test -n "$proxy_stop_line" && test "$proxy_stop_line" != "$proxy_fault"; then

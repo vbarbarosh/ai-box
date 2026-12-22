@@ -531,8 +531,9 @@ What follows from it:
 - `bin/build` tries `PROXY=tor` in its last step, `bin/self-check --deep`:
   a box that reaches no address and looks up no name around the gateway,
   and that Tor's own check, `check.torproject.org`, sees coming from Tor.
-  It adds the time Tor takes to open, and needs Tor's network: on a host
-  that cannot reach it the build fails there with the gateway's last line,
+  An answer lost in Tor is asked for again through a new gateway, three times
+  in all. It adds the time Tor takes to open, and needs Tor's network: on a
+  host that cannot reach it the build fails there with the gateway's last line,
   and the previous image stays `ai-box`. `PROXY=<server>` is not tried.
 
 Through your server, the gateway runs `ssh` with your `~/.ssh` read-only
