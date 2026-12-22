@@ -259,7 +259,8 @@ see [Where the box keeps its state](#where-the-box-keeps-its-state).
 `READONLY='/agentdir/messages /app/reference' bin/run` makes those folders
 read-only while their siblings stay writable. Host additions and renames
 inside them remain visible immediately. Unset or empty, it adds no mounts;
-missing folders, files and paths under an unset `AGENTDIR` are skipped.
+missing folders, files and paths under an unset `AGENTDIR` are skipped, and a
+folder inside a hidden one stays hidden.
 Paths must name descendants of those two mounts: `/etc`, the mount roots,
 `.` or `..` components, repeated slashes, colons and symlink paths are
 refused. A trailing slash is allowed; duplicate paths add only one mount.

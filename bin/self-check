@@ -701,7 +701,7 @@ EOF
         # the top, one in a subfolder and one in a folder named in MASK, and
         # a hook kept in the work tree.
         boundary_dir=$deep_dir/boundary
-        mkdir -p "$boundary_dir/repo/api" "$boundary_dir/repo/keys" "$boundary_dir/repo/.hooks" "$boundary_dir/plain" "$boundary_dir/vendor"
+        mkdir -p "$boundary_dir/repo/api" "$boundary_dir/repo/keys/sub" "$boundary_dir/repo/.hooks" "$boundary_dir/plain" "$boundary_dir/vendor"
         echo secret > "$boundary_dir/.env"
         echo secret > "$boundary_dir/vendor/.env"
         echo secret > "$boundary_dir/repo/.env"
@@ -710,6 +710,7 @@ EOF
         mkdir "$boundary_dir/repo/a:b"
         echo secret > "$boundary_dir/repo/a:b/.env"
         echo secret > "$boundary_dir/repo/keys/key.pem"
+        echo secret > "$boundary_dir/repo/keys/sub/key.pem"
         echo template > "$boundary_dir/repo/.env.example"
         echo one > "$boundary_dir/repo/a.txt"
         printf '.env\nkeys\n' > "$boundary_dir/repo/.gitignore"
@@ -724,8 +725,8 @@ EOF
             git -C "$boundary_dir/repo" config core.hooksPath .hooks
             printf '#!/bin/sh\ntouch %q\n' "$boundary_dir/hook-ran" > "$boundary_dir/repo/.hooks/pre-commit"
             chmod +x "$boundary_dir/repo/.hooks/pre-commit"
-            if boundary_line=$(cd "$boundary_dir/repo" && env -u PROXY -u TOR -u FRESH -u READONLY -u AGENTDIR -u REPOS_PICK \
-                REPOS="$boundary_dir" SOCKETS= AGENTS= GIT=commit MASK=keys \
+            if boundary_line=$(cd "$boundary_dir/repo" && env -u PROXY -u TOR -u FRESH -u AGENTDIR -u REPOS_PICK \
+                REPOS="$boundary_dir" SOCKETS= AGENTS= GIT=commit MASK=keys READONLY=/app/keys/sub \
                 timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
 # Each step says its name first: the last line printed is the one that failed.
 echo "failed: .git is not read-only"
@@ -740,6 +741,8 @@ echo "failed: a .env that is a named pipe is in sight"
 test ! -p /app/api/.env.pipe
 echo "failed: a .env with a colon in its path is in sight"
 test ! -s /app/a:b/.env
+echo "failed: READONLY shows a folder inside a hidden one"
+test ! -e /app/keys/sub
 echo "failed: a folder named in MASK is in sight"
 test -z "$(ls -A /app/keys)"
 echo "failed: /repos does not show the repositories"

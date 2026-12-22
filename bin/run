@@ -1140,7 +1140,9 @@ for readwrite_path in "${readwrite_paths[@]}"; do
     fi
 done
 
-# Selected folders are rebound read-only after the ordinary mounts.
+# Selected folders are rebound read-only after the ordinary mounts. One that
+# is hidden, or lies inside a hidden folder, stays hidden: a mount there would
+# bring it back into sight.
 declare -A readonly_seen=()
 for readonly_path in "${readonly_paths[@]}"; do
     box_folder_resolve READONLY "$readonly_path" || continue
@@ -1151,11 +1153,15 @@ for readonly_path in "${readonly_paths[@]}"; do
                 exit 1 ;;
         esac
     fi
+    for hidden_path in "${!mask_seen[@]}"; do
+        case "$inside/" in
+            "$hidden_path"/*) continue 2 ;;
+        esac
+    done
     if test -z "${readonly_seen[$inside]+set}"; then
         # .git and what it names have this exact mount already, at /app and
-        # at a second path under /agentdir, and a hidden folder is read-only
-        # as it stands: Podman refuses duplicate targets.
-        if test -z "${git_mounts[$inside]+set}" && test -z "${mask_seen[$inside]+set}"; then
+        # at a second path under /agentdir: Podman refuses duplicate targets.
+        if test -z "${git_mounts[$inside]+set}"; then
             opts+=(-v "$outside:$inside:ro")
         fi
         readonly_seen[$inside]=1
