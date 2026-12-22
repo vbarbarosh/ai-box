@@ -422,8 +422,8 @@ fi
 # A name it cannot hide is said, never skipped in silence: the box would start
 # with the file in plain sight. Not an error: one MASK may serve many projects.
 
-# env_files_print <folder>...: the .env and .env.* files under them, each
-# ended by a NUL, the templates left out.
+# env_files_print <folder>... [-maxdepth <n>]: the .env and .env.* files under
+# them, each ended by a NUL, the templates left out.
 env_files_print () {
     find "$@" -xdev \( -name node_modules -o -name vendor -o -name .git \) -prune \
         -o \( -name .env -o -name '.env.*' \) \
@@ -828,10 +828,16 @@ fi
 
 # The repositories /repos holds, as folders of the host: every one, or the
 # picked ones. Symlinked folders are skipped: their targets are not mounted.
+# Each mount goes in twin_folders and twin_mounts too, for what stands in the
+# box twice (below).
 repo_dirs=()
+twin_folders=()
+twin_mounts=()
 if test -z "${REPOS_PICK+set}"; then
     if test -n "$repos"; then
         opts+=(-v "$repos:/repos:ro")
+        twin_folders+=("$repos")
+        twin_mounts+=(/repos)
         shopt -s nullglob dotglob
         for repo_dir in "$repos"/*/; do
             repo_dir=${repo_dir%/}
@@ -864,35 +870,27 @@ else
         if test -z "$is_picked"; then
             repo_dirs+=("$picked_dir")
             opts+=(-v "$picked_dir:/repos/$name:ro")
+            twin_folders+=("$picked_dir")
+            twin_mounts+=("/repos/$name")
         fi
     done
 fi
 
-# Read-only is not hidden: every repository in /repos keeps its .env and
-# .env.* out as the workspace does, at any depth, and a workspace inside
-# /repos (a machine that starts the box in a folder of REPOS) is masked there
-# as at /app, MASK included.
-workspace_in_repos=
-if test -n "$repos"; then
-    case "$workspace/" in
-        "$repos"/*) workspace_in_repos=${workspace#"$repos"/} ;;
-    esac
-fi
-if test "${#repo_dirs[@]}" -gt 0; then
-    while IFS= read -r -d '' env_file; do
-        test -f "$env_file" || continue
-        mask_mount "/repos/${env_file#"$repos"/}" "$env_file"
-    done < <(env_files_print "${repo_dirs[@]}")
-fi
-if test -n "$workspace_in_repos"; then
-    for repo_dir in "${repo_dirs[@]}"; do
-        if test "$repo_dir" = "$repos/${workspace_in_repos%%/*}"; then
-            for masked_path in "${masked_paths[@]}"; do
-                mask_mount "/repos/$workspace_in_repos/$masked_path" "$workspace/$masked_path"
-            done
-        fi
-    done
-fi
+# Read-only is not hidden: /repos keeps every .env and .env.* out as the
+# workspace does, at any depth. What MASK hides at /app is hidden here as
+# well, further down, with every folder that stands in the box twice.
+while IFS= read -r -d '' env_file; do
+    test -f "$env_file" || continue
+    mask_mount "/repos/${env_file#"$repos"/}" "$env_file"
+done < <(
+    # The whole of REPOS shows what lies beside the repositories too.
+    if test -n "$repos" && test -z "${REPOS_PICK+set}"; then
+        env_files_print "$repos" -maxdepth 1
+    fi
+    if test "${#repo_dirs[@]}" -gt 0; then
+        env_files_print "${repo_dirs[@]}"
+    fi
+)
 
 # The host's sockets, a folder of them read-only at /sockets, so the box talks
 # to a service of the host without the socket sitting in /repos. Read-only
@@ -993,16 +991,15 @@ if test -n "$agents"; then
 fi
 
 # A folder of the host that stands in the box twice is protected at both
-# paths. The workspace may lie in AGENTDIR or AGENTS (an agent that works in
-# its own documents/), or hold them (the app's own repository): the same files
-# are then at /app and under /agentdir or /agents, and a .git that is
-# read-only at the one, or a file hidden there, would be writable or in sight
-# at the other. So the workspace's .git gets its mount again under /agentdir,
-# and everything hidden so far, in the workspace and in /repos, is hidden
-# again wherever these two show it. READONLY is not followed: it protects the
-# paths it names, and whoever sets it names both.
-twin_folders=()
-twin_mounts=()
+# paths. The workspace may lie in REPOS, AGENTDIR or AGENTS (an agent that
+# works in its own documents/), hold them (the app's own repository) or be
+# one of them: the same files are then at /app and under /repos, /agentdir or
+# /agents, and a .git that is read-only at the one, or a file hidden there,
+# would be writable or in sight at the other. So the workspace's .git gets its
+# mount again under /agentdir, and everything hidden so far, in the workspace
+# and in /repos, is hidden again wherever these three show it; not the folder
+# itself, which was asked for. READONLY is not followed: it protects the paths
+# it names, and whoever sets it names both.
 if test -n "$agentdir"; then
     twin_folders+=("$agentdir")
     twin_mounts+=(/agentdir)
@@ -1039,7 +1036,7 @@ for ((i = 0; i < ${#twin_folders[@]}; i++)); do
     fi
     for masked_host_path in "${masked_host_paths_before[@]}"; do
         case "$masked_host_path/" in
-            "$twin_folder"/*) mask_mount "$twin_mount${masked_host_path#"$twin_folder"}" "$masked_host_path" ;;
+            "$twin_folder"/?*) mask_mount "$twin_mount${masked_host_path#"$twin_folder"}" "$masked_host_path" ;;
         esac
     done
 done

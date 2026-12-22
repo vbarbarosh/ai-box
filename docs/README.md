@@ -227,7 +227,7 @@ See [the official Codex login reference](https://learn.chatgpt.com/docs/develope
 | `$PWD` → `/app` | rw | the project |
 | `$PWD/.git` | **ro** | mounted over the writable workspace, always, and with it a folder beside it that a `.git` file names. Where the workspace has none, an empty read-only folder stands there, so the box cannot make a repository of it: `git init` is yours, on the host. The folder is empty and gone when the box ends |
 | `.env`, `.env.*` in `$PWD`, at any depth | hidden | each replaced with `/dev/null`, so they never enter the box; not searched for under `node_modules`, `vendor` and `.git`, and taken at the start: one made later is in sight, one you save later is not. `.env.example`, `.sample`, `.template` and `.dist` stay, as templates. `MASK="a.pem keys"` hides more, files and folders, patterns too: a folder reads as empty. A name it cannot hide (not there, outside the workspace) gets a line on stderr and the box starts without it |
-| `~/repos` → `/repos` | ro | or `$REPOS` when set; set but empty, no `/repos`. `REPOS_PICK="a b"` mounts only those repositories of it, each at `/repos/<name>`, a missing or symlinked one skipped with a line on stderr; set but empty, no `/repos`. The `.env` and `.env.*` of each repository in it are hidden as the workspace's are, at any depth; a workspace inside it is hidden there as at `/app`, `MASK` included |
+| `~/repos` → `/repos` | ro | or `$REPOS` when set; set but empty, no `/repos`. `REPOS_PICK="a b"` mounts only those repositories of it, each at `/repos/<name>`, a missing or symlinked one skipped with a line on stderr; set but empty, no `/repos`. Every `.env` and `.env.*` in it is hidden as the workspace's are, at any depth, and so is what `MASK` hides, wherever the workspace shows here too |
 | `~/sockets` → `/sockets` | ro | or `$SOCKETS` when set; set but empty, no `/sockets`; with `PROXY` or `TOR` only when named. The host's sockets for the box to talk to: read-only still connects, and the folder is mounted rather than each socket, so a service that starts again with a new socket is still reached |
 | `$AGENTDIR` → `/agentdir` | rw | an agent's folder of Visual Agency, when `AGENTDIR` is set |
 | `$AGENTS` → `/agents` | ro | the app's folder of agents, each by its id, when `AGENTS` is set: one agent reads the others' conversations, plans and documents and changes none. Its own folder in it stays read-write at `/agentdir` and is read-only at `/agents/<id>` |
@@ -277,12 +277,13 @@ make it in the folder where it is to appear. Unset or empty, `/agentdir` is
 read-write as a whole.
 
 A folder of the host may stand in the box twice: the workspace inside
-`AGENTDIR` or `AGENTS` (an agent that works in its own `documents/`), or
-holding them (the app's own repository). It is protected at both paths: the
-workspace's read-only `.git` has the same mount under `/agentdir`, and every
-hidden file, the workspace's and those of `/repos`, is hidden again wherever
-`/agentdir` and `/agents` show it. `READONLY` is not followed this way: it
-protects the paths it names, so name both.
+`REPOS`, `AGENTDIR` or `AGENTS` (an agent that works in its own
+`documents/`), holding them (the app's own repository), or being one of them.
+It is protected at both paths: the workspace's read-only `.git` has the same
+mount under `/agentdir`, and every hidden file, the workspace's and those of
+`/repos`, is hidden again wherever `/repos`, `/agentdir` and `/agents` show
+it. `READONLY` is not followed this way: it protects the paths it names, so
+name both.
 
 What is hidden or read-only stays so when you replace it while a box runs: a
 `.env` saved by an editor that renames a new file into place, a `.git` made
