@@ -722,11 +722,12 @@ EOF
         echo secret > "$boundary_dir/repo/keys/sub/key.pem"
         echo template > "$boundary_dir/repo/.env.example"
         echo one > "$boundary_dir/repo/a.txt"
+        echo one > "$boundary_dir/repo/[a].txt"
         printf '.env\nkeys\n' > "$boundary_dir/repo/.gitignore"
         if command -v git >/dev/null 2>&1 && command -v socat >/dev/null 2>&1; then
             git -C "$boundary_dir/repo" init -q -b main
             git -C "$boundary_dir/repo" -c user.name=self-check -c user.email=self-check@example.invalid \
-                -c core.hooksPath=/dev/null add a.txt .env.example .gitignore
+                -c core.hooksPath=/dev/null add a.txt '[a].txt' .env.example .gitignore
             git -C "$boundary_dir/repo" -c user.name=self-check -c user.email=self-check@example.invalid \
                 -c core.hooksPath=/dev/null commit -q -m "self-check: first"
             git -C "$boundary_dir/repo" config user.name self-check
@@ -767,6 +768,10 @@ test "$(cat /app/.env.example)" = template
 echo "failed: the relay did not commit a change"
 echo two >> /app/a.txt
 commit -m "self-check: a change from the box" a.txt >/dev/null
+echo "failed: commit took a file it was not given"
+echo three | tee -a '/app/[a].txt' >> /app/a.txt
+commit -m "self-check: a name with brackets" '[a].txt' >/dev/null
+test "$(git -C /app diff --name-only HEAD)" = a.txt
 echo "failed: the relay took a submodule entry"
 printf 'diff --git a/sub b/sub\nnew file mode 160000\nindex 0000000..1111111\n--- /dev/null\n+++ b/sub\n@@ -0,0 +1 @@\n+Subproject commit 1111111111111111111111111111111111111111\n' > /tmp/sub.diff
 if commit -m "self-check: a submodule" /tmp/sub.diff >/dev/null 2>&1; then
@@ -780,7 +785,7 @@ fi
 echo boundary-ok
 EOF
             ) && test "$(echo "$boundary_line" | tr -d '\r' | tail -1)" = boundary-ok \
-                && test "$(git -C "$boundary_dir/repo" rev-list --count HEAD)" = 2 \
+                && test "$(git -C "$boundary_dir/repo" rev-list --count HEAD)" = 3 \
                 && test -z "$(git -C "$boundary_dir/repo" ls-files sub .env)"; then
                 if test -e "$boundary_dir/hook-ran"; then
                     missing_report required "boundary of a repository" "the relay ran a hook kept in the work tree"

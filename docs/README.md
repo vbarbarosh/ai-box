@@ -435,12 +435,13 @@ a submodule is a repository the box writes, and your git would read its
 config. Submodules are yours to commit and to push: none of the four goes into
 one, whatever `submodule.recurse` and `push.recurseSubmodules` say in your
 settings.
-From paths, the agent names every file, new, changed or deleted; no globs, no
-`-a`. No force, no other branch, no amend, rebase or reset: there is no
-command for them. If you switch the branch on the host, `commit`, `tag` and
-`pull` refuse until you switch back. They refuse as well while a merge, a
-cherry-pick, a revert or a `git am` of yours is under way there: finish it or
-undo it first.
+From paths, the agent names every file, new, changed or deleted. A name is
+taken as it is, `src/[id].vue` for that one file, and a link is a file whatever
+it leads to; no globs, no `-a`. No force, no other branch, no amend, rebase or
+reset: there is no command for them. If you switch the branch on the host,
+`commit`, `tag` and `pull` refuse until you switch back. They refuse as well
+while a merge, a cherry-pick, a revert or a `git am` of yours is under way
+there: finish it or undo it first.
 
 `tag` puts a new tag on the commit the branch is at, and the next `push` sends
 it to origin with the branch: `commit`, `tag v1.2.3`, `push` is a release from

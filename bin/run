@@ -689,7 +689,8 @@ commit () {
     check_branch || { rm -rf "$tempdir"; return 1; }
     export GIT_INDEX_FILE="$tempdir/index"
     git read-tree HEAD || return 1
-    if ! git apply --cached "$tempdir/patch"; then
+    # As it is: apply.whitespace in your settings would change its lines.
+    if ! git apply --cached --whitespace=nowarn "$tempdir/patch"; then
         echo "commit: the patch does not apply to $branch as it is now"
         rm -rf "$tempdir"
         return 1

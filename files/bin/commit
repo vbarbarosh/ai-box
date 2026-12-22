@@ -15,6 +15,10 @@ scriptname=`basename $script`
 # change, the patch is what gets recorded.
 
 sock=/run/git/commit.sock
+# A name is a name: git would take the brackets in src/[id].vue for a pattern.
+export GIT_LITERAL_PATHSPECS=1
+# The patch as `git apply` reads it, whatever the settings of the repository.
+diff_opts=(--binary --no-ext-diff --no-textconv --no-color --unified=3 --src-prefix=a/ --dst-prefix=b/)
 
 usage_print () {
     echo "usage: $scriptname <file.patch>                 a git format-patch email: its message is used"
@@ -51,6 +55,15 @@ fi
 
 tempdir=$(mktemp -d)
 trap 'rm -rf "$tempdir"' EXIT
+
+# link_patch_print <path>: a new link as a patch. git diff --no-index follows a
+# link that leads to a folder, so this one goes through an index of its own.
+link_patch_print () {
+    local -x GIT_INDEX_FILE=$tempdir/index GIT_OBJECT_DIRECTORY=$tempdir/objects
+    mkdir -p "$GIT_OBJECT_DIRECTORY"
+    git update-index --add --cacheinfo "120000,$(readlink -n -- "$1" | git hash-object -w --stdin),$1"
+    git diff "${diff_opts[@]}" --cached "$(git hash-object -t tree /dev/null)" -- "$1"
+}
 
 # One argument may be the patch itself: `-`, or a .patch or .diff file. With
 # -m, such a file inside /app is a file of the project, committed as any
@@ -96,18 +109,21 @@ else
         case "$relative" in
             ..|../*) echo "$scriptname: $arg is outside /app" >&2; exit 1 ;;
         esac
-        if test -d "$relative" || test "$(git cat-file -t "HEAD:$relative" 2>/dev/null)" = tree; then
+        # A link is a file, whatever it leads to.
+        if { test -d "$relative" && ! test -L "$relative"; } || test "$(git cat-file -t "HEAD:$relative" 2>/dev/null)" = tree; then
             echo "$scriptname: $arg is a folder: name every file in it" >&2
             exit 1
-        elif test -c "$relative"; then
+        elif test -c "$relative" && ! test -L "$relative"; then
             # bin/run masks secrets with /dev/null; the box never sees them.
             echo "$scriptname: $arg is hidden from the box; the author commits it" >&2
             exit 1
         elif git cat-file -e "HEAD:$relative" 2>/dev/null; then
-            git diff --binary --no-ext-diff --src-prefix=a/ --dst-prefix=b/ HEAD -- "$relative" >> "$tempdir/patch"
+            git diff "${diff_opts[@]}" HEAD -- "$relative" >> "$tempdir/patch"
+        elif test -L "$relative"; then
+            link_patch_print "$relative" >> "$tempdir/patch"
         elif test -e "$relative"; then
             # Untracked: --no-index exits 1 when the files differ, which is the point.
-            git diff --binary --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --no-index /dev/null "$relative" >> "$tempdir/patch" || test $? = 1
+            git diff "${diff_opts[@]}" --no-index -- /dev/null "$relative" >> "$tempdir/patch" || test $? = 1
         else
             echo "$scriptname: $arg: no such file, and not in HEAD" >&2
             exit 1
