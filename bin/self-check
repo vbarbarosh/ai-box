@@ -676,8 +676,9 @@ EOF
         # the top, one in a subfolder and one in a folder named in MASK, and
         # a hook kept in the work tree.
         boundary_dir=$deep_dir/boundary
-        mkdir -p "$boundary_dir/repo/api" "$boundary_dir/repo/keys" "$boundary_dir/repo/.hooks" "$boundary_dir/plain"
+        mkdir -p "$boundary_dir/repo/api" "$boundary_dir/repo/keys" "$boundary_dir/repo/.hooks" "$boundary_dir/plain" "$boundary_dir/vendor"
         echo secret > "$boundary_dir/.env"
+        echo secret > "$boundary_dir/vendor/.env"
         echo secret > "$boundary_dir/repo/.env"
         echo secret > "$boundary_dir/repo/api/.env"
         echo secret > "$boundary_dir/repo/keys/key.pem"
@@ -714,6 +715,7 @@ test -s /repos/repo/a.txt
 echo "failed: at /repos a .env is in sight"
 test ! -s /repos/.env
 test ! -s /repos/repo/.env
+test ! -s /repos/vendor/.env
 echo "failed: at /repos a folder named in MASK is in sight"
 test -z "$(ls -A /repos/repo/keys)"
 echo "failed: the template .env.example is hidden"

@@ -415,7 +415,8 @@ fi
 # stay visible, or git inside the box would report them as emptied. The search
 # does not enter node_modules, vendor or .git: other people's code and git's
 # own files, and the bulk of a tree; it costs a few hundredths of a second on
-# 25,000 files. The list is taken at the start: a .env made later is in sight.
+# 25,000 files. The folder it starts in is searched whatever its name is
+# (-mindepth 1). The list is taken at the start: a .env made later is in sight.
 # MASK adds more names, space-separated, relative to the workspace, files and
 # folders, patterns too:
 #   MASK="credentials.json service-account.pem keys" bin/run
@@ -425,7 +426,7 @@ fi
 # env_files_print <folder>... [-maxdepth <n>]: the .env and .env.* files under
 # them, each ended by a NUL, the templates left out.
 env_files_print () {
-    find "$@" -xdev \( -name node_modules -o -name vendor -o -name .git \) -prune \
+    find "$@" -xdev -mindepth 1 \( -name node_modules -o -name vendor -o -name .git \) -prune \
         -o \( -name .env -o -name '.env.*' \) \
         ! -name '*.example' ! -name '*.sample' ! -name '*.template' ! -name '*.dist' \
         \( -type f -o -type l \) -print0 2>/dev/null || true
