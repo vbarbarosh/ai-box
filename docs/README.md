@@ -41,7 +41,7 @@ Rather than checking by hand:
 ```bash
 bin/configure      # installs the packages, loads fuse/tun, grants the subuids
                    # you lack (a range that is too short it names, for you),
-                   # sets safe.bareRepository in your git
+                   # keeps your git out of a repository a box wrote
 bin/self-check     # or just tell me what is missing, change nothing
 ```
 
@@ -313,6 +313,15 @@ git takes a folder for a repository without a `.git` too, when `HEAD`,
 its own. So `bin/configure` sets `safe.bareRepository=explicit` in your git,
 the default from git 3.0 on: git then refuses such a folder. A bare repository
 of yours has to be named from then on: `git --git-dir=. log`.
+
+A submodule is a repository in the work tree, and a box can put a `.git` of its
+own in its place. At the top of the project `git status`, `git diff`,
+`git fetch` and `git pull` go into submodules by themselves, so `bin/configure`
+sets `diff.ignoreSubmodules=dirty` and `fetch.recurseSubmodules=no` in your
+git, and they stay out. `git status` then shows a submodule that stands at
+another commit, and no longer one with changed files in it. A pull leaves the
+submodule's new commits to `git submodule update`, which goes in whatever is
+set. `submodule.recurse=true` in your settings lets the rest of git in again.
 
 A `.git` the box makes in a subfolder of the workspace can be stopped by no
 mount and no setting: `git` run inside that subfolder reads the config the box

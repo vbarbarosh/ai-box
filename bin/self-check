@@ -148,6 +148,16 @@ else
     missing_report optional "git safe.bareRepository" "bin/configure  (git config --global safe.bareRepository explicit)"
 fi
 
+# Without them the same goes for a submodule, whose .git a box can replace: git
+# goes into it from the top of the project by itself.
+ignore_submodules=$(cd / && git config --get diff.ignoreSubmodules 2>/dev/null || true)
+recurse_submodules=$(cd / && git config --type=bool --get fetch.recurseSubmodules 2>/dev/null || true)
+if [[ "$ignore_submodules" =~ ^(dirty|all)$ ]] && test "$recurse_submodules" = false; then
+    ok_report "git and submodules" "status, diff and fetch stay out of them"
+else
+    missing_report optional "git and submodules" "bin/configure  (diff.ignoreSubmodules dirty, fetch.recurseSubmodules no)"
+fi
+
 # bin/usage is the one host command written in node; nothing else needs it.
 if command -v node >/dev/null 2>&1; then
     ok_report "node" "$(node --version 2>/dev/null | head -1 | cut -c1-20): bin/usage"

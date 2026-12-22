@@ -216,22 +216,30 @@ fi
 
 echo
 echo "git"
-# A folder that holds HEAD, objects/ and refs/ is a repository to git, and its
-# config may name a program: a box can write all four, and `git status` in that
-# folder would run it here. With this setting, the default from git 3.0 on, git
-# refuses such a folder unless --git-dir names it. It goes into the ~/.gitconfig
-# of the user who runs the box, under sudo too; a value set already stays.
+# The config of a repository may name a program for git to run, and a box can
+# write two kinds of repository that your git comes upon:
+# - a folder that holds HEAD, objects/ and refs/ is one to git. With
+#   safe.bareRepository explicit, the default from git 3.0 on, git refuses such
+#   a folder unless --git-dir names it;
+# - a submodule is one, and at the top of the project `git status`, `git diff`,
+#   and a fetch that brings a newer commit of it, go into it by themselves. With
+#   the other two settings they stay out.
+# The settings go into the ~/.gitconfig of the user who runs the box, under sudo
+# too; a value set already stays.
 as_me=()
 if test "$(id -u)" -eq 0; then
     as_me=(sudo -n -H -u "$me")
 fi
-bare_setting=$(cd / && "${as_me[@]}" git config --get safe.bareRepository 2>/dev/null || true)
-if test -n "$bare_setting"; then
-    echo "  present: safe.bareRepository is $bare_setting"
-else
-    change_apply "set safe.bareRepository to explicit" \
-        "${as_me[@]}" git config --global safe.bareRepository explicit
-fi
+for setting in safe.bareRepository=explicit diff.ignoreSubmodules=dirty fetch.recurseSubmodules=no; do
+    setting_name=${setting%%=*}
+    value_old=$(cd / && "${as_me[@]}" git config --get "$setting_name" 2>/dev/null || true)
+    if test -n "$value_old"; then
+        echo "  present: $setting_name is $value_old"
+    else
+        change_apply "set $setting_name to ${setting#*=}" \
+            "${as_me[@]}" git config --global "$setting_name" "${setting#*=}"
+    fi
+done
 
 echo
 if test -n "$dry"; then
