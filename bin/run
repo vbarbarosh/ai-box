@@ -436,8 +436,8 @@ fi
 # git. The committed templates (.env.example and friends) hold no secrets and
 # stay visible, or git inside the box would report them as emptied. The search
 # does not enter node_modules, vendor or .git: other people's code and git's
-# own files, and the bulk of a tree; it costs a few hundredths of a second on
-# 25,000 files. The folder it starts in is searched whatever its name is
+# own files, and the bulk of a tree; it costs under a tenth of a second on
+# 39,000 files. The folder it starts in is searched whatever its name is
 # (-mindepth 1), and so is a disk mounted somewhere below, for the box sees it
 # too. The list is taken at the start: a .env made later is in sight.
 # MASK adds more names, space-separated, relative to the workspace, files and
@@ -449,8 +449,10 @@ fi
 # env_files_print <folder>... [-maxdepth <n>]: the .env and .env.* files under
 # them, each ended by a NUL, the templates left out. A file here is whatever is
 # no folder: a password manager puts a named pipe there and answers who reads.
+# Every start waits for it, so names are compared as bytes (LC_ALL=C), and only
+# a folder's with the three that are not entered: it takes half the time.
 env_files_print () {
-    find "$@" -mindepth 1 \( -name node_modules -o -name vendor -o -name .git \) -prune \
+    LC_ALL=C find "$@" -mindepth 1 -type d \( -name node_modules -o -name vendor -o -name .git \) -prune \
         -o \( -name .env -o -name '.env.*' \) \
         ! -name '*.example' ! -name '*.sample' ! -name '*.template' ! -name '*.dist' \
         ! -type d -print0 2>/dev/null || true
