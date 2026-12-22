@@ -466,6 +466,31 @@ if test -n "$deep"; then
             missing_report required "container inside box" "$nested_line"
         fi
 
+        # A box opens in under a second, everything bin/run checks included:
+        # the best of three starts, up to the first program in the box, with
+        # ~/repos and ~/sockets as you have them. Said and no more: a busy
+        # host is slow for every start, and that is no reason to fail a build.
+        start_best=
+        for attempt in 1 2 3; do
+            start_begin=$(date +%s%N)
+            start_end=$(cd "$deep_dir/nested" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR \
+                -u REPOS -u REPOS_PICK -u SOCKETS -u AGENTS "$scriptdir/run" date +%s%N 2>/dev/null </dev/null | tail -1) || start_end=
+            if [[ "$start_end" =~ ^[0-9]+$ ]]; then
+                start_ms=$(( (start_end - start_begin) / 1000000 ))
+                if test -z "$start_best" || test "$start_ms" -lt "$start_best"; then
+                    start_best=$start_ms
+                fi
+            fi
+        done
+        if test -z "$start_best"; then
+            missing_report required "a box opens" "none of three starts answered"
+        elif test "$start_best" -lt 1000; then
+            ok_report "a box opens" "in $start_best ms, the limit is 1 s"
+        else
+            printf '  %s%-9s%s %-26s %s%s%s\n' "$yellow" slow "$reset" "a box opens" \
+                "$dim" "in $start_best ms at best, the limit is 1 s" "$reset"
+        fi
+
         # Fresh boxes accept explicit credentials but never saved sign-ins or
         # the previous box's files. No real token or model request is needed.
         fresh_ok=1

@@ -155,16 +155,16 @@ if test -n "$workspace"; then
     ssh_agent_refuse "the workspace" "$workspace"
 fi
 
-# Fail fast when the image is not built. Without this podman treats `ai-box` as
-# a short name and tries to pull it from a registry, which on a host with
-# docker.io in registries.conf looks like a hang and leaves a half-made
-# container behind when interrupted.
-if ! podman image exists ai-box; then
-    echo "error: no 'ai-box' image on this host -- build it first:" >&2
-    echo "         $scriptdir/build" >&2
-    echo "       (bin/self-check reports what else may be absent)" >&2
-    exit 1
-fi
+# How to get the image, said once podman has failed for want of it. Asked
+# before every start, `podman image exists` took 50 ms of each. --pull=never
+# keeps podman from looking for `ai-box` in a registry.
+image_absent_print () {
+    if ! podman image exists ai-box; then
+        echo "error: no 'ai-box' image on this host -- build it first:" >&2
+        echo "         $scriptdir/build" >&2
+        echo "       (bin/self-check reports what else may be absent)" >&2
+    fi
+}
 
 # Everything the box keeps between runs lives in this repo, under data/:
 # agent state, the shared image store, the build stamp. This is not an app you
@@ -1493,6 +1493,7 @@ EOF
         else
             echo "       (none: it said nothing)" >&2
         fi
+        image_absent_print
         exit 1
     fi
     echo "ai-box: PROXY=$gateway: open in $((SECONDS - gateway_time0)) s" >&2
@@ -1791,4 +1792,7 @@ status=0
 while kill -0 "$box_pid" 2>/dev/null; do
     wait "$box_pid" && status=0 || status=$?
 done
+if test "$status" = 125; then
+    image_absent_print
+fi
 exit "$status"

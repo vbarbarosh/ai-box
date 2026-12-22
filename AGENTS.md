@@ -23,6 +23,13 @@ way beside it.
 - The acceptance test is `bin/build` on a real host, whose last step is
   `bin/self-check --deep`; the image is too big for CI.
 
+## A box opens in under a second
+
+The limit covers all `bin/run` does until the first program in the box runs.
+A check added there is timed against the script without it, starts in turn,
+and its cost is said with the change. `bin/self-check --deep` says when a
+start goes over.
+
 ## The Dockerfile
 
 Podman caches a build step by its exact text, and every new image gets a full

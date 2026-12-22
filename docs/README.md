@@ -774,7 +774,7 @@ environment opens in a quarter of a second while still giving you a working
 | `docker run` inside | works |
 | `docker build` inside | works |
 | `docker compose` inside | works — services up, published ports reachable, and services resolve each other by name |
-| opens in < 1 s | **0.25–0.40 s** (5-run spread on a from-scratch build), well under budget |
+| opens in < 1 s | **0.25–0.40 s** (5-run spread on a from-scratch build), well under budget; `bin/self-check --deep` times it |
 | terminated ⇒ environment gone | SIGKILL with 2 inner containers, 3 inner images and 220 MB of nested state: host storage byte-identical, no stray mounts, no leftover netns, no held ports, workspace untouched |
 | no `--privileged`, no docker socket | neither appears; the sandbox is rootless and unprivileged, and no capabilities are added |
 
