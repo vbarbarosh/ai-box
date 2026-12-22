@@ -40,7 +40,8 @@ Rather than checking by hand:
 
 ```bash
 bin/configure      # installs the packages, loads fuse/tun, grants the subuids
-                   # you lack (a range that is too short it names, for you)
+                   # you lack (a range that is too short it names, for you),
+                   # sets safe.bareRepository in your git
 bin/self-check     # or just tell me what is missing, change nothing
 ```
 
@@ -226,7 +227,7 @@ See [the official Codex login reference](https://learn.chatgpt.com/docs/develope
 | path | mode | |
 |---|---|---|
 | `$PWD` → `/app` | rw | the project |
-| `$PWD/.git` | **ro** | mounted over the writable workspace, always, and with it a folder beside it that a `.git` file names. Where the workspace has none, an empty read-only folder stands there, so the box cannot make a repository of it: `git init` is yours, on the host. The folder is empty and gone when the box ends |
+| `$PWD/.git` | **ro** | mounted over the writable workspace, always, and with it a folder beside it that a `.git` file names. Where the workspace has none, an empty read-only folder stands there: `git init` is yours, on the host. The folder is empty and gone when the box ends |
 | `.env`, `.env.*` in `$PWD`, at any depth | hidden | each replaced with `/dev/null`, so they never enter the box; not searched for in a `node_modules`, `vendor` or `.git` below it, and taken at the start: one made later is in sight, one you save later is not. A named pipe in its place, which 1Password puts there, is hidden as a file is. `.env.example`, `.sample`, `.template` and `.dist` stay, as templates, and so does a folder of that name, which a Python environment often is. `MASK="a.pem keys"` hides more, files and folders, patterns too: a folder reads as empty. A name it cannot hide (not there, outside the workspace) gets a line on stderr and the box starts without it |
 | `~/repos` → `/repos` | ro | or `$REPOS` when set; set but empty, no `/repos`. `REPOS_PICK="a b"` mounts only those repositories of it, each at `/repos/<name>`, a missing or symlinked one skipped with a line on stderr; set but empty, no `/repos`. Every `.env` and `.env.*` in it is hidden as the workspace's are, at any depth, and so is what `MASK` hides, wherever the workspace shows here too |
 | `~/sockets` → `/sockets` | ro | or `$SOCKETS` when set; set but empty, no `/sockets`; with `PROXY` or `TOR` only when named. The host's sockets for the box to talk to: read-only still connects, and the folder is mounted rather than each socket, so a service that starts again with a new socket is still reached |
@@ -307,10 +308,16 @@ further down the box could move away. A `.git` that is a link is refused,
 since a mount cannot hold a link and the box could put a `.git` of its own in
 its place; `bin/run` says how to write it as a file.
 
-A repository the box makes in a subfolder of the workspace cannot be stopped
-by a mount: `git` run inside that subfolder reads the config the box wrote
-and runs what it names. Look at a `.git` you did not make before you run git
-beside it.
+git takes a folder for a repository without a `.git` too, when `HEAD`,
+`objects/` and `refs/` lie in it, and a box can write those, with a config of
+its own. So `bin/configure` sets `safe.bareRepository=explicit` in your git,
+the default from git 3.0 on: git then refuses such a folder. A bare repository
+of yours has to be named from then on: `git --git-dir=. log`.
+
+A `.git` the box makes in a subfolder of the workspace can be stopped by no
+mount and no setting: `git` run inside that subfolder reads the config the box
+wrote and runs what it names. Look at a `.git` you did not make before you run
+git beside it.
 
 `FRESH=1` refuses nonempty `READONLY` and `READWRITE`, since it has no host
 workspace or agent folder. `FRESH=app` allows workspace folders but refuses

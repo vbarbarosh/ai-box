@@ -139,6 +139,15 @@ else
     missing_report optional "git" "bin/configure  (apt: git)"
 fi
 
+# Without it git runs what the config of a folder names that a box has turned
+# into a repository, by HEAD, objects/ and refs/ alone. Read from /, where no
+# repository adds a setting of its own.
+if test "$(cd / && git config --get safe.bareRepository 2>/dev/null)" = explicit; then
+    ok_report "git safe.bareRepository" "explicit: refuses a repository a box wrote"
+else
+    missing_report optional "git safe.bareRepository" "bin/configure  (git config --global safe.bareRepository explicit)"
+fi
+
 # bin/usage is the one host command written in node; nothing else needs it.
 if command -v node >/dev/null 2>&1; then
     ok_report "node" "$(node --version 2>/dev/null | head -1 | cut -c1-20): bin/usage"

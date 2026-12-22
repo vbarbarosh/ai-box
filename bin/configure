@@ -215,6 +215,25 @@ if test -n "$granted"; then
 fi
 
 echo
+echo "git"
+# A folder that holds HEAD, objects/ and refs/ is a repository to git, and its
+# config may name a program: a box can write all four, and `git status` in that
+# folder would run it here. With this setting, the default from git 3.0 on, git
+# refuses such a folder unless --git-dir names it. It goes into the ~/.gitconfig
+# of the user who runs the box, under sudo too; a value set already stays.
+as_me=()
+if test "$(id -u)" -eq 0; then
+    as_me=(sudo -n -H -u "$me")
+fi
+bare_setting=$(cd / && "${as_me[@]}" git config --get safe.bareRepository 2>/dev/null || true)
+if test -n "$bare_setting"; then
+    echo "  present: safe.bareRepository is $bare_setting"
+else
+    change_apply "set safe.bareRepository to explicit" \
+        "${as_me[@]}" git config --global safe.bareRepository explicit
+fi
+
+echo
 if test -n "$dry"; then
     echo "dry run: nothing changed"
 else
