@@ -409,14 +409,21 @@ for id in $(podman images --quiet --no-trunc --filter dangling=true); do
         echo "removed the old image $short"
         removed=1
     elif [[ "$rmi_message" == *"in use by a container"* ]]; then
-        # --external: a build that was killed leaves a container of its own,
-        # which podman lists only when asked and no later build removes.
-        users=$(podman ps --all --external --filter ancestor=${id#sha256:} --format '{{.Names}} ({{.Status}})')
-        users=${users:-a container}
-        echo "kept the old image $short: used by ${users//$'\n'/, }; the first build after they are gone removes it"
-        leftovers=$(awk '$2 == "(Storage)" { print $1 }' <<< "$users" | paste -sd' ' -)
-        if test -n "$leftovers"; then
-            echo "    (Storage) is what a killed build left; remove it with: podman rm -f $leftovers"
+        # Not with --external, which adds what killed builds left: podman 4.9
+        # fails that list when a box ends while it is made, as the box of the
+        # last check does right now, and puts builds of other images in it.
+        users=$(podman ps --all --filter ancestor=${id#sha256:} --format '{{.Names}} ({{.Status}})')
+        # No later build removes what a killed one left; the refusal names it.
+        leftover=
+        if [[ "$rmi_message" =~ "used by "([0-9a-f]{12}) ]]; then
+            leftover=${BASH_REMATCH[1]}
+        fi
+        if test -n "$users"; then
+            echo "kept the old image $short: used by ${users//$'\n'/, }; the first build after they are gone removes it"
+        elif podman container exists --external "$leftover" 2>/dev/null; then
+            echo "kept the old image $short: used by $leftover, which a killed build left; if no build runs now, remove it with: podman rm -f $leftover"
+        else
+            echo "kept the old image $short: used by a container podman does not list; the next build tries again"
         fi
     else
         echo "warning: could not remove the old image $short: $rmi_message" >&2
@@ -434,7 +441,10 @@ fi
 if test "$(stat -c %i:%Y data/extras/.filled 2>/dev/null || echo "")" != "$filled_old"; then
     boxes=
     for id in $(podman ps --format '{{.ID}} {{.Mounts}}' | awk '$0 ~ /\/opt\/extras[] ]/ { print $1 }'); do
-        boxes+="    $(podman inspect --format '{{.Name}}{{range .Mounts}}{{if eq .Destination "/app"}} on {{.Source}}{{end}}{{end}}' $id)"$'\n'
+        # A box that has ended since is not there to restart.
+        if box=$(podman inspect --format '{{.Name}}{{range .Mounts}}{{if eq .Destination "/app"}} on {{.Source}}{{end}}{{end}}' $id 2>/dev/null); then
+            boxes+="    $box"$'\n'
+        fi
     done
     if test -n "$boxes"; then
         echo "restart the running boxes to see the new extras; they keep the ones they started with:"
