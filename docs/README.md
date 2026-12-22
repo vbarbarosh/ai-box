@@ -503,7 +503,8 @@ What follows from it:
   own, on the host's connection and from its address, not through the
   gateway. `bin/run` says so at the start.
 - The box starts once the way is open: Tor bootstrapped (it starts from
-  nothing each time, which takes a few seconds to a minute), or ssh logged
+  nothing each time, which takes a few seconds; where the relays it picked do
+  not answer, it is started again after 40 seconds with others), or ssh logged
   in. `bin/run` shows the wait as it goes, on one line cut to the
   terminal's width: the gateway's step, Tor's percent, the seconds so far,
   then `open in N s`. If the way does not open within two minutes of the

@@ -1380,9 +1380,29 @@ port_open () {
     (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null
 }
 
+# tor_open: starts Tor and waits until its way is open. Tor starts from nothing
+# and picks its relays at random. When they answer it is open within seconds;
+# when they do not it stands still for minutes, so after 40 s it is ended, and
+# the next one picks others.
+tor_open () {
+    local time0=$SECONDS
+    rm -rf "$dir/tor" "$dir/tor.log"
+    mkdir -m 700 "$dir/tor"
+    tor -f "$dir/torrc" &
+    waited=($!)
+    until grep -q 'Bootstrapped 100%' "$dir/tor.log" 2>/dev/null; do
+        kill -0 "${waited[0]}" 2>/dev/null || exit 1
+        if test $((SECONDS - time0)) -ge 40; then
+            kill "${waited[0]}"
+            wait "${waited[0]}" || true
+            return 1
+        fi
+        sleep 0.5
+    done
+}
+
 case "$mode" in
     tor)
-        mkdir -m 700 "$dir/tor"
         printf '%s\n' \
             'SocksPort 127.0.0.1:9050' \
             "DataDirectory $dir/tor" \
@@ -1391,11 +1411,8 @@ case "$mode" in
             "Log notice file $dir/tor.log" \
             > "$dir/torrc"
         echo "ai-box-gateway: starting Tor"
-        tor -f "$dir/torrc" &
-        waited+=($!)
-        until grep -q 'Bootstrapped 100%' "$dir/tor.log" 2>/dev/null; do
-            kill -0 "${waited[0]}" 2>/dev/null || exit 1
-            sleep 0.5
+        until tor_open; do
+            echo "ai-box-gateway: Tor stands still; it starts again, with other relays"
         done
         forward='forward-socks5t / 127.0.0.1:9050 .'
         ;;
