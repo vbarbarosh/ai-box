@@ -758,6 +758,59 @@ EOF
             missing_report required "no .git where none was" "$(echo "$boundary_line" | tr -d '\r' | tail -1 | sed 's/^plain-ok$/a .git folder was left behind/')"
         fi
 
+        # The same after the host has replaced both while the box runs: .env
+        # as an editor saves it, a new file renamed over the old one, and .git
+        # as a repository made again. bin/run needs two seconds to see it.
+        replaced_dir=$boundary_dir/replaced
+        mkdir -p "$replaced_dir/.git"
+        echo old > "$replaced_dir/.git/config"
+        echo old > "$replaced_dir/.env"
+        (
+            for attempt in $(seq 120); do
+                if test -f "$replaced_dir/ready"; then
+                    echo new > "$replaced_dir/saved"
+                    mv "$replaced_dir/saved" "$replaced_dir/.env"
+                    mv "$replaced_dir/.git" "$boundary_dir/git-old"
+                    mkdir "$replaced_dir/.git"
+                    touch "$replaced_dir/replaced"
+                    exit 0
+                fi
+                sleep 1
+            done
+            exit 1
+        ) &
+        readonly_writer=$!
+        if boundary_line=$(cd "$replaced_dir" && env -u PROXY -u TOR -u FRESH -u READONLY -u AGENTDIR -u GIT -u MASK \
+            REPOS_PICK= SOCKETS= AGENTS= \
+            timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
+echo "failed: the host did not see the box is ready"
+touch /app/ready
+for attempt in $(seq 120); do
+    if test -f /app/replaced; then
+        break
+    fi
+    sleep 1
+done
+test -f /app/replaced
+for attempt in $(seq 30); do
+    if ! test -s /app/.env && ! touch /app/.git/blocked 2>/dev/null; then
+        echo replaced-ok
+        exit 0
+    fi
+    sleep 1
+done
+echo "failed: 30 s after the host replaced them, .env is in sight or .git writable"
+exit 1
+EOF
+        ) && test "$(echo "$boundary_line" | tr -d '\r' | tail -1)" = replaced-ok; then
+            ok_report "replaced while it runs" "a saved .env is hidden again, a new .git read-only"
+        else
+            missing_report required "replaced while it runs" "$(echo "$boundary_line" | tr -d '\r' | tail -1)"
+        fi
+        kill "$readonly_writer" 2>/dev/null || true
+        wait "$readonly_writer" 2>/dev/null || true
+        readonly_writer=
+
         # The box ends with bin/run: SIGTERM to the one ends the other.
         sleep_seconds=$((80000 + $$ % 6000))
         ( cd "$boundary_dir/plain" && exec env -u PROXY -u TOR -u FRESH -u READONLY -u AGENTDIR -u GIT -u MASK \

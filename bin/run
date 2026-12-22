@@ -1496,7 +1496,7 @@ fi
 # relays, each running one fixed script there with no hook.
 
 box=(podman run -i "${tty[@]}" \
-    --cidfile "$rundir/cid" \
+    --cidfile "$rundir/cid" --pidfile "$rundir/pid" \
     --pull=never \
     --log-driver=none \
     --shm-size=2g \
@@ -1591,6 +1591,132 @@ box_stop () {
 trap box_stop HUP INT TERM
 "${box[@]}" <&0 &
 box_pid=$!
+
+# What is protected stays protected when you replace it. A mask, the read-only
+# .git and a READONLY folder are each a mount over one file or folder, and the
+# mount goes with what it stands on: an editor that saves .env by renaming a
+# new file into place, or a repository made again, would leave the new one in
+# sight, or writable, in a box that runs. So the box's own table of mounts is
+# read every two seconds, by this shell alone, and a protected name with
+# nothing on it gets its mount again, made in the box from here. Until then,
+# two seconds at most, the new one is open to it.
+declare -A protected_kinds=()
+for path in ${workspace:+/app/.git} ${git_twin:+"$git_twin"} "${!readonly_seen[@]}"; do
+    protected_kinds[$path]=read-only
+done
+for path in "${!mask_seen[@]}"; do
+    protected_kinds[$path]=hidden
+done
+
+protection_keep () {
+    local pid box_id line path root host_path real_path place kind tick
+    local fields=() mounts=() names=() paths=() unmounted=() wanted=() mounts_last=
+    local -A mounted=()
+    local -A host_roots=([/app]=$workspace [/repos]=${repos:-} [/agentdir]=$agentdir [/agents]=${agents:-})
+    until test -s "$rundir/pid"; do
+        kill -0 "$box_pid" || return 0
+        sleep 0.2
+    done
+    pid=$(cat "$rundir/pid")
+    box_id=$(cat "$rundir/cid")
+    # A folder before what lies in it, so that its mount comes under theirs.
+    mapfile -d '' -t names < <(printf '%s\0' "${!protected_kinds[@]}" | LC_ALL=C sort -z)
+    # A read with nothing to come waits as sleep does, and starts no program.
+    exec {tick}<> <(:)
+    # The table is gone when the box is.
+    while mapfile -t mounts < "/proc/$pid/mountinfo"; do
+        # In a table that is as it was, only the names it did not have.
+        paths=("${unmounted[@]}")
+        if test "${mounts[*]}" != "$mounts_last"; then
+            mounts_last=${mounts[*]}
+            mounted=()
+            for line in "${mounts[@]}"; do
+                read -r -a fields <<< "$line"
+                # A space, a tab, a newline and a backslash stand as octal.
+                printf -v path '%b' "${fields[4]}"
+                mounted[$path]=1
+            done
+            paths=("${names[@]}")
+        fi
+        unmounted=()
+        wanted=()
+        for path in "${paths[@]}"; do
+            if test -n "${mounted[$path]+set}"; then
+                continue
+            fi
+            unmounted+=("$path")
+            root=${path#/}
+            root=/${root%%/*}
+            host_path=${host_roots[$root]}${path#"$root"}
+            # Nothing there to protect; or a link, whose mount stands on what
+            # it points at, where the box sees that.
+            if ! test -e "$host_path"; then
+                continue
+            fi
+            real_path=$(realpath -e -- "$host_path") || continue
+            case "$real_path" in
+                "${host_roots[$root]}"/*) place=$root${real_path#"${host_roots[$root]}"} ;;
+                *) continue ;;
+            esac
+            if test -n "${mounted[$place]+set}"; then
+                continue
+            fi
+            if test -d "$real_path"; then
+                kind="folder"
+            elif test -f "$real_path"; then
+                kind="file"
+            else
+                continue
+            fi
+            wanted+=("${protected_kinds[$path]}-$kind" "$place")
+        done
+        if test "${#wanted[@]}" -gt 0; then
+            protection_mount "$box_id" "${wanted[@]}" || true
+        fi
+        read -r -t 2 -u "$tick" || true
+    done
+}
+
+# protection_mount <box> (<hidden|read-only>-<file|folder> <path>)...: mounts
+# them in the box. This runs there as root with every right, and the box may
+# put a link in the place of any name at that very moment, to have a mount
+# land on a file of the system. So nothing is mounted by its name: the file or
+# folder is held open, is the right one when its own path is the one asked
+# for, and what is held gets the mount (-c: the path is not looked up first).
+# A read-only one is made read-only aside, where the box cannot reach, before
+# it is put there. Programs go by their full paths, since the box can write a
+# folder of its PATH; a pipe put in the place would hold the open for ever,
+# hence the timeout.
+protection_mount () {
+    podman exec --privileged --user 0 "$1" /usr/bin/timeout 10 /bin/sh -c '
+        aside=/run/ai-box-protect
+        /bin/mkdir -p "$aside/folder"
+        : > "$aside/file"
+        while test "$#" -gt 0; do
+            {
+                if test "$(/bin/readlink /proc/self/fd/3)" = "$2"; then
+                    case "$1" in
+                        hidden-file)
+                            /bin/mount -c --bind /dev/null /proc/self/fd/3 ;;
+                        hidden-folder)
+                            /bin/mount -c -t tmpfs -o ro,nosuid,nodev,noexec,mode=0555 tmpfs /proc/self/fd/3 ;;
+                        read-only-*)
+                            copy=$aside/${1#read-only-}
+                            /bin/mount -c --rbind /proc/self/fd/3 "$copy" \
+                                && /bin/mount -o remount,bind,ro "$copy" \
+                                && /bin/mount -c --rbind "$copy" /proc/self/fd/3
+                            /bin/umount -l "$copy" ;;
+                    esac
+                fi
+            } 3< "$2"
+            shift 2
+        done
+    ' sh "${@:2}"
+}
+if test "${#protected_kinds[@]}" -gt 0; then
+    protection_keep </dev/null >/dev/null 2>&1 &
+    relays+=($!)
+fi
 
 # A trapped signal returns from wait before the box has ended: wait again,
 # and leave with the box's own status, as exec did.

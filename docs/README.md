@@ -226,7 +226,7 @@ See [the official Codex login reference](https://learn.chatgpt.com/docs/develope
 |---|---|---|
 | `$PWD` → `/app` | rw | the project |
 | `$PWD/.git` | **ro** | mounted over the writable workspace, always. Where the workspace has none, an empty read-only folder stands there, so the box cannot make a repository of it: `git init` is yours, on the host. The folder is empty and gone when the box ends |
-| `.env`, `.env.*` in `$PWD`, at any depth | hidden | each replaced with `/dev/null`, so they never enter the box; not searched for under `node_modules`, `vendor` and `.git`, and taken at the start: one made later is in sight. `.env.example`, `.sample`, `.template` and `.dist` stay, as templates. `MASK="a.pem keys"` hides more, files and folders, patterns too: a folder reads as empty. A name it cannot hide (not there, outside the workspace) gets a line on stderr and the box starts without it |
+| `.env`, `.env.*` in `$PWD`, at any depth | hidden | each replaced with `/dev/null`, so they never enter the box; not searched for under `node_modules`, `vendor` and `.git`, and taken at the start: one made later is in sight, one you save later is not. `.env.example`, `.sample`, `.template` and `.dist` stay, as templates. `MASK="a.pem keys"` hides more, files and folders, patterns too: a folder reads as empty. A name it cannot hide (not there, outside the workspace) gets a line on stderr and the box starts without it |
 | `~/repos` → `/repos` | ro | or `$REPOS` when set; set but empty, no `/repos`. `REPOS_PICK="a b"` mounts only those repositories of it, each at `/repos/<name>`, a missing or symlinked one skipped with a line on stderr; set but empty, no `/repos`. The `.env` and `.env.*` of each repository in it are hidden as the workspace's are, at any depth; a workspace inside it is hidden there as at `/app`, `MASK` included |
 | `~/sockets` → `/sockets` | ro | or `$SOCKETS` when set; set but empty, no `/sockets`; with `PROXY` or `TOR` only when named. The host's sockets for the box to talk to: read-only still connects, and the folder is mounted rather than each socket, so a service that starts again with a new socket is still reached |
 | `$AGENTDIR` → `/agentdir` | rw | an agent's folder of Visual Agency, when `AGENTDIR` is set |
@@ -283,6 +283,14 @@ workspace's read-only `.git` has the same mount under `/agentdir`, and every
 hidden file, the workspace's and those of `/repos`, is hidden again wherever
 `/agentdir` and `/agents` show it. `READONLY` is not followed this way: it
 protects the paths it names, so name both.
+
+What is hidden or read-only stays so when you replace it while a box runs: a
+`.env` saved by an editor that renames a new file into place, a `.git` made
+again, a folder of `READONLY` put there anew. A mount goes with the file or
+folder it stands on, so `bin/run` looks at the box's mounts every two seconds
+and makes the missing ones again; until then the new one is open to the box. A
+`.git` you remove and do not make again leaves its place to the box: end the
+box first.
 
 A repository the box makes in a subfolder of the workspace cannot be stopped
 by a mount: `git` run inside that subfolder reads the config the box wrote
