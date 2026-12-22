@@ -15,6 +15,8 @@ usage_print () {
     echo "  FRESH=1                programs only: no workspace, saved settings or login;"
     echo "                         FRESH=app keeps the current directory at /app"
     echo "  AGENTDIR=<dir>         that folder at /agentdir"
+    echo "  READWRITE='/agentdir/x ...'"
+    echo "                         /agentdir read only, but for those folders under it"
     echo "  AGENTS=<dir>           that folder at /agents, read only"
     echo "  REPOS=<dir>            that folder at /repos, not ~/repos; empty for none"
     echo "  REPOS_PICK='a b'       only those repositories of it at /repos"
@@ -69,6 +71,10 @@ if test -n "$fresh"; then
     fi
     if test "$fresh" = 1 && test -n "${READONLY:-}"; then
         echo "error: READONLY needs a host mount; use FRESH=app or unset READONLY" >&2
+        exit 1
+    fi
+    if test "$fresh" = 1 && test -n "${READWRITE:-}"; then
+        echo "error: READWRITE needs AGENTDIR, which a fresh box refuses; unset READWRITE" >&2
         exit 1
     fi
     REPOS_PICK=
@@ -867,6 +873,9 @@ fi
 #   AGENTDIR=~/agents/<id> bin/run claude
 # Set but wrong is an error, not a box without the note. The same guard as the
 # workspace: it is writable, so never /, $HOME or anything containing it.
+# With READWRITE it is read-only as a whole, and only the folders named there
+# are writable, each mounted over it below:
+#   AGENTDIR=~/agents/<id> READWRITE='/agentdir/documents' bin/run claude
 agentdir=${AGENTDIR:-}
 if test -n "$agentdir"; then
     if ! test -d "$agentdir"; then
@@ -885,7 +894,11 @@ if test -n "$agentdir"; then
     fi
     ssh_agent_refuse AGENTDIR "$agentdir"
     rundir_refuse AGENTDIR "$agentdir"
-    opts+=(-v "$agentdir:/agentdir")
+    if test -n "${READWRITE:-}"; then
+        opts+=(-v "$agentdir:/agentdir:ro")
+    else
+        opts+=(-v "$agentdir:/agentdir")
+    fi
 fi
 
 # Every agent's folder, the app's folder of agents read-only at /agents, so one
@@ -1010,34 +1023,66 @@ if test -z "$fresh" && test -d "$data/images"; then
     opts+=(-v "$data/images:/var/lib/shared")
 fi
 
-# Selected folders are rebound read-only after the ordinary mounts. Split
-# without glob expansion: a name containing * is a literal folder name.
+# READONLY and READWRITE name folders by their paths in the box.
+# box_folder_resolve <variable> <path>: the path in $inside, the same folder on
+# the host in $outside; 1 when there is none, or no AGENTDIR: nothing to mount.
 # Symlinks are refused so a path under /app cannot import an outside folder.
-# Missing folders (or an absent AGENTDIR) do not create mounts.
-readonly_paths=()
-read -r -d '' -a readonly_paths <<<"${READONLY:-}" || true
-declare -A readonly_seen=()
-for readonly_path in "${readonly_paths[@]}"; do
-    inside=${readonly_path%/}
+box_folder_resolve () {
+    inside=${2%/}
     case "$inside/" in
         */./*|*/../*|*//*|*:*)
-            echo "error: READONLY takes plain paths, no ., .., empty components or colons: $inside" >&2
+            echo "error: $1 takes plain paths, no ., .., empty components or colons: $inside" >&2
             exit 1 ;;
     esac
     case "$inside" in
         /agentdir/?*) outside=${agentdir:+$agentdir/${inside#/agentdir/}} ;;
         /app/?*) outside=${workspace:+$workspace/${inside#/app/}} ;;
         *)
-            echo "error: READONLY names folders under /agentdir or /app: $inside" >&2
+            echo "error: $1 names folders under /agentdir or /app: $inside" >&2
             exit 1 ;;
     esac
     if test -z "$outside" || ! test -d "$outside"; then
-        continue
+        return 1
     fi
     if test "$(realpath -e "$outside")" != "$outside"; then
-        echo "error: READONLY cannot follow symlinks: $inside" >&2
+        echo "error: $1 cannot follow symlinks: $inside" >&2
         exit 1
     fi
+}
+
+# Split without glob expansion: a name containing * is a literal folder name.
+readonly_paths=()
+read -r -d '' -a readonly_paths <<<"${READONLY:-}" || true
+readwrite_paths=()
+read -r -d '' -a readwrite_paths <<<"${READWRITE:-}" || true
+
+# READWRITE's folders are mounted over an /agentdir that is read-only by now.
+# What protects a place wins over a name here: a folder of READONLY, a hidden
+# one, the workspace's .git where /agentdir shows it, and all inside them.
+declare -A readwrite_seen=()
+for readwrite_path in "${readwrite_paths[@]}"; do
+    case "$readwrite_path" in
+        /agentdir/?*) ;;
+        *)
+            echo "error: READWRITE names folders under /agentdir: $readwrite_path" >&2
+            exit 1 ;;
+    esac
+    box_folder_resolve READWRITE "$readwrite_path" || continue
+    for protected_path in "${readonly_paths[@]}" "${!mask_seen[@]}" ${git_twin:+"$git_twin"}; do
+        case "$inside/" in
+            "${protected_path%/}"/*) continue 2 ;;
+        esac
+    done
+    if test -z "${readwrite_seen[$inside]+set}"; then
+        opts+=(-v "$outside:$inside")
+        readwrite_seen[$inside]=1
+    fi
+done
+
+# Selected folders are rebound read-only after the ordinary mounts.
+declare -A readonly_seen=()
+for readonly_path in "${readonly_paths[@]}"; do
+    box_folder_resolve READONLY "$readonly_path" || continue
     if test "$fresh" = app; then
         case "$outside/" in
             "$data_resolved"/*)

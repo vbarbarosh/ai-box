@@ -90,6 +90,8 @@ FRESH=app bin/run-fresh
                    # fresh settings, with the current folder at /app
 AGENTDIR=~/agents/<id> bin/run claude
                    # ...with an agent's folder of Visual Agency at /agentdir
+AGENTDIR=~/agents/<id> READWRITE='/agentdir/documents' bin/run claude
+                   # ...the same folder read only, but for its documents/
 AGENTS=~/agents bin/run claude
                    # ...with every agent's folder at /agents, read only
 REPOS=~/w bin/run claude
@@ -230,6 +232,7 @@ See [the official Codex login reference](https://learn.chatgpt.com/docs/develope
 | `$AGENTDIR` → `/agentdir` | rw | an agent's folder of Visual Agency, when `AGENTDIR` is set |
 | `$AGENTS` → `/agents` | ro | the app's folder of agents, each by its id, when `AGENTS` is set: one agent reads the others' conversations, plans and documents and changes none. Its own folder in it stays read-write at `/agentdir` and is read-only at `/agents/<id>` |
 | `$READONLY` | ro | space-separated paths in the box, each a folder under `/agentdir` or `/app`, mounted again read-only after the other bind mounts |
+| `$READWRITE` | rw | space-separated paths in the box, each a folder under `/agentdir`: with it `/agentdir` is mounted read-only, and only these folders of it read-write |
 | `data/claude{,.json}` → `~/.claude{,.json}` | rw | so the agent keeps its login and history; one folder for every box, whatever its project |
 | `data/codex{,.json}` → `~/.codex{,.json}` | rw | same |
 | `data/images` → `/var/lib/shared` | rw | the shared image store, when it exists |
@@ -261,6 +264,18 @@ Paths must name descendants of those two mounts: `/etc`, the mount roots,
 refused. A trailing slash is allowed; duplicate paths add only one mount.
 Spaces in folder names cannot be represented in this list.
 
+`READWRITE='/agentdir/data /agentdir/sending' bin/run` turns the agent's
+folder round: `/agentdir` is read-only as a whole, whatever it holds or gets
+later, and only the folders named are writable. What the host changes in it, a
+file renamed over another included, the box reads at once. The paths are
+checked as those of `READONLY` are, and only ones under `/agentdir` are taken;
+a missing folder is skipped, and the box cannot make it. What is protected
+otherwise stays so inside a named folder: the folders of `READONLY`, the
+workspace's `.git` and every hidden file. Each named folder is a mount of its
+own, so a file cannot be renamed from one of them into another, only copied:
+make it in the folder where it is to appear. Unset or empty, `/agentdir` is
+read-write as a whole.
+
 A folder of the host may stand in the box twice: the workspace inside
 `AGENTDIR` or `AGENTS` (an agent that works in its own `documents/`), or
 holding them (the app's own repository). It is protected at both paths: the
@@ -274,11 +289,12 @@ by a mount: `git` run inside that subfolder reads the config the box wrote
 and runs what it names. Look at a `.git` you did not make before you run git
 beside it.
 
-`FRESH=1` refuses nonempty `READONLY`, since it has no host workspace or
-agent folder. `FRESH=app` allows workspace folders but refuses paths into
-the saved state it hides. Existing `.git` protection and secret-file masks
-still apply. `READONLY` protects the path it names; another writable mount
-of the same host folder would still allow writes through that other path.
+`FRESH=1` refuses nonempty `READONLY` and `READWRITE`, since it has no host
+workspace or agent folder. `FRESH=app` allows workspace folders but refuses
+paths into the saved state it hides. Existing `.git` protection and
+secret-file masks still apply. `READONLY` and `READWRITE` protect paths in the
+box; another writable mount of the same host folder, as when the agent's
+folder is the workspace too, would still allow writes through that other path.
 
 #### Its own sign-in
 

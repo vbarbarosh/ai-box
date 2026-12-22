@@ -353,7 +353,11 @@ fi
 if test -z "${AGENTDIR:-}"; then
     ok_report 'AGENTDIR'    "not set: no /agentdir"
 elif test -d "$AGENTDIR"; then
-    ok_report 'AGENTDIR'    "$AGENTDIR as /agentdir, read-write"
+    if test -n "${READWRITE:-}"; then
+        ok_report 'AGENTDIR'    "$AGENTDIR as /agentdir, read-only but for READWRITE"
+    else
+        ok_report 'AGENTDIR'    "$AGENTDIR as /agentdir, read-write"
+    fi
 else
     missing_report required 'AGENTDIR'    "not a directory: $AGENTDIR"
 fi
@@ -371,6 +375,11 @@ if test -n "${READONLY:-}"; then
     ok_report 'READONLY'    "read-only in the box: $READONLY"
 else
     ok_report 'READONLY'    "not set"
+fi
+if test -n "${READWRITE:-}"; then
+    ok_report 'READWRITE'   "read-write in an /agentdir that is not: $READWRITE"
+else
+    ok_report 'READWRITE'   "not set: /agentdir is read-write as a whole"
 fi
 case "${FRESH:-}" in
     "")  ok_report 'FRESH'       "not set: the saved sign-ins and settings" ;;
@@ -442,6 +451,9 @@ if test -n "$deep"; then
     if podman image exists ai-box 2>/dev/null; then
         deep_dir=$(mktemp -d)
         mkdir -p "$deep_dir/nested"
+        # The caller's READWRITE is reported above; the boxes below start
+        # without it, and the one that tries it names its own.
+        unset READWRITE
         # In a scratch folder and without the caller's settings, as every
         # check below: the answer must not depend on where this was run.
         # stdin is redirected, so bin/run asks for no tty and the output has
@@ -591,6 +603,69 @@ EOF
             ok_report "read-only folders" "writes refused, siblings writable, host rename visible"
         else
             missing_report required "read-only folders" "$readonly_line"
+        fi
+        kill "$readonly_writer" 2>/dev/null || true
+        wait "$readonly_writer" 2>/dev/null || true
+        readonly_writer=
+
+        # READWRITE, the other way round: the agent's folder read-only as a
+        # whole, the folders it names writable. While the box runs the host
+        # renames a new file over one at the top, as an app that keeps the
+        # agent's rules there does, and the same box must read the new one.
+        readwrite_dir=$deep_dir/readwrite
+        mkdir -p "$readwrite_dir/workspace" "$readwrite_dir/note/data" "$readwrite_dir/note/messages"
+        echo old > "$readwrite_dir/note/AGENTS.md"
+        echo new > "$readwrite_dir/pending"
+        readwrite_fault=
+        for inside in /agentdir /app/x /agentdir/../x; do
+            if (cd "$readwrite_dir/workspace" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY \
+                REPOS_PICK= SOCKETS= AGENTS= AGENTDIR="$readwrite_dir/note" READWRITE="$inside" \
+                timeout 15 "$scriptdir/run" true >/dev/null 2>&1 </dev/null); then
+                readwrite_fault="READWRITE=$inside was not refused"
+            fi
+        done
+        (
+            for attempt in $(seq 120); do
+                if test -f "$readwrite_dir/note/data/ready"; then
+                    mv "$readwrite_dir/pending" "$readwrite_dir/note/AGENTS.md"
+                    exit 0
+                fi
+                sleep 1
+            done
+            exit 1
+        ) &
+        readonly_writer=$!
+        if ! readwrite_line=$(cd "$readwrite_dir/workspace" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY \
+            REPOS_PICK= SOCKETS= AGENTS= AGENTDIR="$readwrite_dir/note" \
+            READWRITE='/agentdir/data /agentdir/not-there' \
+            timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
+for path in /agentdir/blocked /agentdir/AGENTS.md /agentdir/messages/blocked; do
+    echo "not refused as read-only: $path"
+    if (echo box > "$path") 2>/tmp/readwrite-error; then
+        exit 1
+    fi
+    grep -q 'Read-only file system' /tmp/readwrite-error
+done
+echo "not written: /agentdir/data/ready"
+touch /agentdir/data/ready
+for attempt in $(seq 120); do
+    if test "$(cat /agentdir/AGENTS.md)" = new; then
+        echo readwrite-ok
+        exit 0
+    fi
+    sleep 1
+done
+echo "not seen: the file the host renamed into place"
+exit 1
+EOF
+        ) || test "$(echo "$readwrite_line" | tr -d '\r' | tail -1)" != readwrite-ok; then
+            readwrite_fault=$(echo "$readwrite_line" | tr -d '\r' | tail -1)
+            readwrite_fault=${readwrite_fault:-the box ended without a word}
+        fi
+        if test -z "$readwrite_fault"; then
+            ok_report "an agent's folder" "read-only but for READWRITE, host rename visible"
+        else
+            missing_report required "an agent's folder" "$readwrite_fault"
         fi
         kill "$readonly_writer" 2>/dev/null || true
         wait "$readonly_writer" 2>/dev/null || true
