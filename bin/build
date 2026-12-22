@@ -92,9 +92,36 @@ EXIT_MESSAGE="${RED}bin/build failed; whole output in $log${RESET}"
 # image keeps its layers in the cache: the next build takes them from there.
 image_old=
 is_image_pending=
+# Which of data/extras are current: two links the fill moves on, and its records
+# beside them. They go back with the image: it would start with the agents and
+# the Chrome of the build that failed, and a later fill would count its browsers
+# as old. What the links name is still there: a fill keeps it for KEEP_DAYS.
+declare -A extras_old=()
+extras_read () {
+    local name
+    for name in npm chrome; do
+        extras_old[$name]=$(readlink "data/extras/$name/current" || true)
+    done
+    for name in .filled versions refresh; do
+        extras_old[$name]=$(cat "data/extras/$name" 2>/dev/null || true)
+    done
+}
+extras_restore () {
+    local name
+    for name in npm chrome; do
+        test -n "${extras_old[$name]}" || continue
+        ln -sfn "${extras_old[$name]}" "data/extras/$name/.current.tmp"
+        mv -T "data/extras/$name/.current.tmp" "data/extras/$name/current"
+    done
+    for name in .filled versions refresh; do
+        test -n "${extras_old[$name]}" || continue
+        echo "${extras_old[$name]}" > "data/extras/$name"
+    done
+}
 old_image_restore () {
     if test -n "$image_old"; then
         podman tag "$image_old" ai-box
+        extras_restore
         echo "ai-box is the previous image again: the new one shipped nothing" >&2
     else
         podman untag ai-box
@@ -148,6 +175,7 @@ fi
 
 # The image bin/run starts now: the one a build that does not finish puts back.
 image_old=$(podman image inspect --format '{{.Id}}' ai-box 2>/dev/null || echo "")
+extras_read
 
 # An empty $pull_flag must expand to no argument at all, so it stays unquoted.
 podman build $pull_flag \
@@ -328,8 +356,8 @@ if test "$(cat data/extras/refresh 2>/dev/null)" != "$ubuntu_refresh"; then
 fi
 
 # The new image ships only when its fill and the self-check pass; otherwise
-# the old one is ai-box again, put back as the script leaves. The fill keeps
-# the old one's extras for KEEP_DAYS, so it starts as before.
+# the old one is ai-box again, put back as the script leaves with the extras it
+# had.
 
 fill_status=0
 podman run --rm \
