@@ -454,14 +454,16 @@ for name in GEMINI_API_KEY XAI_API_KEY DEEPSEEK_API_KEY MOONSHOT_API_KEY GROQ_AP
     fi
 done
 
-# Stale container records naming a runtime that is no longer installed make
-# every podman command noisy. Worth naming, because the error does not say so.
-stale=$(podman ps -a 2>&1 >/dev/null | grep -c "is in use by a container, but is not available" || true)
-if test "$stale" -gt 0; then
+# Container records naming a runtime that is no longer installed make every
+# podman command noisy. Worth naming, because the error does not say so. With
+# the runtime back they work again: none has to be removed.
+runtimes_missing=$(podman ps -a 2>&1 >/dev/null \
+    | sed -n 's/.*OCI Runtime \([^ ]*\) is in use by a container, but is not available.*/\1/p' | sort -u | paste -sd' ' - || true)
+if test -n "$runtimes_missing"; then
     echo
     echo "warnings"
     printf '  %s%-9s%s %-26s %s%s%s\n' "$yellow" stale "$reset" "container records" \
-        "$dim" "runtime missing; install it, then: podman rm -af" "$reset"
+        "$dim" "their runtime is missing: sudo apt install $runtimes_missing" "$reset"
 fi
 
 if test -n "$deep"; then

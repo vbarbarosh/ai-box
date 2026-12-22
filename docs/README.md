@@ -57,11 +57,10 @@ header, which does not quote its own path. A workspace may have spaces.
 
 If Podman prints `OCI Runtime crun is in use by a container, but is not
 available` on every command, `crun` is missing while existing containers still
-name it. Install it first, then clear the stale records:
+name it. Install it, and they work again; none has to be removed:
 
 ```bash
 sudo apt install -y crun
-podman rm -af
 ```
 
 ## Usage
