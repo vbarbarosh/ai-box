@@ -135,6 +135,11 @@ and `bin/run` refuses to start when the workspace, `REPOS`, `SOCKETS`,
 would see `/tmp/ssh-*/agent.*` and could use every key in it). `pull` and
 `push` use the agent on the host.
 
+Your proxy goes in, with a password that is in it: without `PROXY` or `TOR`,
+Podman hands the box `http_proxy`, `https_proxy`, `ftp_proxy` and `no_proxy`,
+and the same names in capitals, when they are set where you start it.
+`env -u https_proxy bin/run` leaves one out.
+
 `REPOS`, `SOCKETS`, `AGENTDIR` and `AGENTS` are each refused, with the
 reason, when the path is not a folder, is `/`, or holds your home directory.
 So is a default `~/repos` or `~/sockets` that is a link to such a folder.
@@ -265,6 +270,9 @@ Paths must name descendants of those two mounts: `/etc`, the mount roots,
 `.` or `..` components, repeated slashes, colons and symlink paths are
 refused. A trailing slash is allowed; duplicate paths add only one mount.
 Spaces in folder names cannot be represented in this list.
+Name folders right under `/app` or `/agentdir`, which stay where they are. One
+further down, as `/app/docs/reference`, keeps its files, but a box can move it
+away with `docs` and put a folder of its own in its place.
 
 `READWRITE='/agentdir/data /agentdir/sending' bin/run` turns the agent's
 folder round: `/agentdir` is read-only as a whole, whatever it holds or gets
@@ -326,6 +334,10 @@ A `.git` the box makes in a subfolder of the workspace can be stopped by no
 mount and no setting: `git` run inside that subfolder reads the config the box
 wrote and runs what it names. Look at a `.git` you did not make before you run
 git beside it.
+
+At the top of the workspace, too, your git reads what a box can write where
+your own `.git/config` says so: hooks in the work tree, which `core.hooksPath`
+names, as husky has it, and a file of the work tree that `include.path` names.
 
 `FRESH=1` refuses nonempty `READONLY` and `READWRITE`, since it has no host
 workspace or agent folder. `FRESH=app` allows workspace folders but refuses
@@ -455,8 +467,10 @@ there: finish it or undo it first.
 it to origin with the branch: `commit`, `tag v1.2.3`, `push` is a release from
 the box. A name that is taken on another commit is refused, and there is no
 way to move or delete a tag. `push` sends the tags made by `tag` in this box
-and no others: a tag you made yourself stays yours to push. Where a pushed tag
-starts a release in CI, the agent can start one: that is what `tag` is for.
+and no others. A tag you made yourself stays yours to push, unless the agent
+asks for one of its name on the same commit: that one counts as made. Where a
+pushed tag starts a release in CI, the agent can start one: that is what `tag`
+is for.
 
 `pull` merges on the host: a fast-forward or a merge commit goes through. A
 conflict does not. `pull` undoes the merge, lists the files, tells the agent
@@ -841,8 +855,8 @@ program it starts gets the box's `PATH` back.
 **`bin/run`** — `podman run` with the flags that make nesting work. Each is
 there for one specific reason; see the comments in the script.
 
-**`bin/build`** — `docker build` → `podman build`. All 12 `--mount=type=cache`
-BuildKit cache mounts work unchanged.
+**`bin/build`** — `docker build` → `podman build`. BuildKit's cache mounts,
+`--mount=type=cache`, work unchanged.
 
 ## Two things that behave differently
 
