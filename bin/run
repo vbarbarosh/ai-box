@@ -543,6 +543,17 @@ check_branch () {
         echo "the box was started on $branch, and the host is on ${current:-a detached HEAD} now"
         return 1
     fi
+    # Nor in the middle of your own work on it. A commit made then would be
+    # recorded as your merge with the other side's changes left out, or under
+    # the name and date of the commit you are picking, and end the pick; and a
+    # pull undone would undo your merge, with the conflicts you have resolved.
+    local state
+    for state in MERGE_HEAD:merge CHERRY_PICK_HEAD:cherry-pick REVERT_HEAD:revert rebase-apply:"git am"; do
+        if test -e ".git/${state%%:*}"; then
+            echo "a ${state#*:} is under way on the host; finish it or undo it there first"
+            return 1
+        fi
+    done
 }
 EOF
             cat

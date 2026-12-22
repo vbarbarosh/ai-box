@@ -406,7 +406,9 @@ config. Submodules are yours to commit.
 From paths, the agent names every file, new, changed or deleted; no globs, no
 `-a`. No force, no other branch, no amend, rebase or reset: there is no
 command for them. If you switch the branch on the host, `commit`, `tag` and
-`pull` refuse until you switch back.
+`pull` refuse until you switch back. They refuse as well while a merge, a
+cherry-pick, a revert or a `git am` of yours is under way there: finish it or
+undo it first.
 
 `tag` puts a new tag on the commit the branch is at, and the next `push` sends
 it to origin with the branch: `commit`, `tag v1.2.3`, `push` is a release from
