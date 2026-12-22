@@ -123,21 +123,39 @@ done
 # to belong to whoever will actually run the box. Guarded above: bare root
 # never gets this far.
 me=${SUDO_USER:-$(id -un)}
+
+# free_range_print <file>: the first block of 65536 ids above every range in the
+# file, the way useradd picks one. The first account on an Ubuntu install
+# already owns 100000-165535; handing a second account the same block would let
+# each one's containers read and write the other's files.
+free_range_print () {
+    local first
+    first=$(awk -F: '{ e = $2 + $3; if (e > m) m = e } END { print (m > 100000 ? m : 100000) }' "$1" 2>/dev/null || echo 100000)
+    echo "$first-$((first + 65535))"
+}
+
 subids_missing=()
+subids_short=()
 for subid_file in /etc/subuid /etc/subgid; do
     ids_count=$(awk -F: -v u="$me" '$1==u { total += $3 } END { if (total) print total }' "$subid_file" 2>/dev/null || true)
     if test "${ids_count:-0}" -ge 65536 2>/dev/null; then
         continue
     elif test -n "${ids_count:-}"; then
         echo "  $subid_file gives $me only $ids_count ids, and 65536 are needed." >&2
-        echo "  Widen it by hand -- rewriting an existing range can collide" >&2
-        echo "  with ids already used by containers you have:" >&2
-        echo "    sudo sed -i 's/^$me:.*/$me:100000:65536/' $subid_file" >&2
-        exit 1
+        subids_short+=("$subid_file")
     else
         subids_missing+=("$subid_file")
     fi
 done
+if test "${#subids_short[@]}" -gt 0; then
+    echo "  Add a free block to what is there. Your range stays as it is, and with" >&2
+    echo "  it the containers you have:" >&2
+    for subid_file in "${subids_short[@]}"; do
+        echo "    sudo usermod --add-sub${subid_file#/etc/sub}s $(free_range_print "$subid_file") $me" >&2
+    done
+    echo "    podman system migrate    # it stops the boxes that run" >&2
+    exit 1
+fi
 
 # The password once, up front, and only when a step will need it; the later
 # calls are sudo -n, which fail at once rather than prompt halfway.
@@ -197,15 +215,10 @@ for subid_file in /etc/subuid /etc/subgid; do
     if test "${ids_count:-0}" -ge 65536 2>/dev/null; then
         echo "  present: $subid_file has $ids_count ids for $me"
     else
-        # The first free block above every range already in the file, the way
-        # useradd picks one. The first account on an Ubuntu install already
-        # owns 100000-165535; handing a second account the same block would
-        # let each one's containers read and write the other's files.
-        first=$(awk -F: '{ e = $2 + $3; if (e > m) m = e } END { print (m > 100000 ? m : 100000) }' "$subid_file" 2>/dev/null || echo 100000)
-        last=$((first + 65535))
+        range=$(free_range_print "$subid_file")
         case "$subid_file" in
-            /etc/subuid) change_apply "grant $me subuids $first-$last" sudo -n usermod --add-subuids "$first-$last" "$me" ;;
-            /etc/subgid) change_apply "grant $me subgids $first-$last" sudo -n usermod --add-subgids "$first-$last" "$me" ;;
+            /etc/subuid) change_apply "grant $me subuids $range" sudo -n usermod --add-subuids "$range" "$me" ;;
+            /etc/subgid) change_apply "grant $me subgids $range" sudo -n usermod --add-subgids "$range" "$me" ;;
         esac
         granted=1
     fi
