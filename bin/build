@@ -406,8 +406,15 @@ for id in $(podman images --quiet --no-trunc --filter dangling=true); do
         echo "removed the old image $short"
         removed=1
     elif [[ "$rmi_message" == *"in use by a container"* ]]; then
-        users=$(podman ps --all --filter ancestor=${id#sha256:} --format '{{.Names}} ({{.Status}})' | paste -sd, - | sed 's/,/, /g')
-        echo "kept the old image $short: used by ${users:-a container}; the first build after they are gone removes it"
+        # --external: a build that was killed leaves a container of its own,
+        # which podman lists only when asked and no later build removes.
+        users=$(podman ps --all --external --filter ancestor=${id#sha256:} --format '{{.Names}} ({{.Status}})')
+        users=${users:-a container}
+        echo "kept the old image $short: used by ${users//$'\n'/, }; the first build after they are gone removes it"
+        leftovers=$(awk '$2 == "(Storage)" { print $1 }' <<< "$users" | paste -sd' ' -)
+        if test -n "$leftovers"; then
+            echo "    (Storage) is what a killed build left; remove it with: podman rm -f $leftovers"
+        fi
     else
         echo "warning: could not remove the old image $short: $rmi_message" >&2
     fi
