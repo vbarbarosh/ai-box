@@ -435,25 +435,22 @@ env_files_print () {
 
 # mask_mount <path in the box> <path on the host>: a file reads as /dev/null,
 # a folder as an empty read-only one. A path is mounted once, however many
-# times it is named; one with a colon cannot be written as a mount, and is
-# said.
+# times it is named. It is written by --mount, since -v and --tmpfs take a
+# colon for its end: the fields are those of a CSV line, and one in quotes
+# holds any character.
 declare -A mask_seen=()
 masked_host_paths=()
 mask_mount () {
+    local target="\"dst=${1//\"/\"\"}\""
     if test -n "${mask_seen[$1]+set}"; then
         return
     fi
     mask_seen[$1]=1
     masked_host_paths+=("$2")
-    case "$1" in
-        *:*)
-            echo "ai-box: cannot hide $1: a colon in its path" >&2
-            return ;;
-    esac
     if test -d "$2"; then
-        opts+=(--tmpfs "$1:ro,nosuid,nodev,noexec,mode=0555,notmpcopyup")
+        opts+=(--mount "type=tmpfs,$target,ro,nosuid,nodev,noexec,tmpfs-mode=0555,notmpcopyup")
     else
-        opts+=(-v "/dev/null:$1:ro")
+        opts+=(--mount "type=bind,src=/dev/null,$target,ro")
     fi
 }
 
