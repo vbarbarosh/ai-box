@@ -352,14 +352,60 @@ done
 # the folder for the mount; it stays empty and goes when the box ends, so
 # nothing is left where nothing was. One left by a box that was killed is
 # empty too, and is taken for none.
+#
+# A .git that is a link is refused: a mount goes on the folder the link leads
+# to, and the box could put a .git of its own in the link's place.
+
+# git_file_follow: a .git file names the folder that is the repository. One
+# outside the workspace is not in the box. One right beside .git (a bare clone
+# with its worktrees around it, git init --separate-git-dir) is held as .git
+# is. Anywhere else in the workspace, or by way of a link there, the box could
+# put its own in the way, and that is refused.
+git_file_follow () {
+    local path name written real place is_inside=
+    path=$(cat "$workspace/.git")
+    path=${path%$'\r'}
+    case "$path" in
+        "gitdir: "?*) path=${path#gitdir: } ;;
+        *) return 0 ;;
+    esac
+    written=$(cd "$workspace" && realpath -m -s -- "$path")
+    real=$(cd "$workspace" && realpath -m -- "$path")
+    for place in "$written" "$real"; do
+        case "$place/" in
+            "$workspace"/*) is_inside=1 ;;
+        esac
+    done
+    if test -z "$is_inside"; then
+        return 0
+    fi
+    name=${path#"$workspace"/}
+    name=${name#./}
+    name=${name%/}
+    if test "$real" != "$workspace/$name" || test "$(dirname "$real")" != "$workspace" || ! test -d "$real"; then
+        echo "error: $workspace/.git names ${path@Q}, and a box could put a repository of its own there." >&2
+        echo "       Keep the repository outside the workspace, or in a folder right beside .git: gitdir: ./<folder>" >&2
+        exit 1
+    fi
+    git_names+=("$name")
+    opts+=(-v "$real:/app/$name:ro")
+}
+
+git_names=(.git)
 if test -n "$workspace"; then
     if test -L "$workspace/.git"; then
-        opts+=(-v "$workspace/.git:/app/.git:ro")
+        git_line="gitdir: $(readlink "$workspace/.git")"
+        echo "error: $workspace/.git is a link, and a box could put a .git of its own in its place." >&2
+        echo "       A file that names the same folder holds: rm .git && echo ${git_line@Q} > .git" >&2
+        exit 1
     elif ! test -e "$workspace/.git" || { test -d "$workspace/.git" && test -z "$(ls -A "$workspace/.git" 2>/dev/null)"; }; then
         opts+=(--tmpfs "/app/.git:ro,nosuid,nodev,noexec,mode=0555,notmpcopyup")
         git_placeholder=$workspace/.git
     else
         opts+=(-v "$workspace/.git:/app/.git:ro")
+        if test -f "$workspace/.git"; then
+            git_file_follow
+        fi
     fi
 fi
 
@@ -433,10 +479,14 @@ if test -n "$workspace"; then
                 .|..|../*)
                     echo "ai-box: MASK: $mask_match is not inside the workspace, skipped" >&2
                     continue ;;
-                .git|.git/*)
-                    echo "ai-box: MASK: $mask_path is the repository itself, skipped" >&2
-                    continue ;;
             esac
+            for git_name in "${git_names[@]}"; do
+                case "$mask_path/" in
+                    "$git_name"/*)
+                        echo "ai-box: MASK: $mask_path is the repository itself, skipped" >&2
+                        continue 2 ;;
+                esac
+            done
             if ! test -f "$workspace/$mask_path" && ! test -d "$workspace/$mask_path"; then
                 echo "ai-box: MASK: no $mask_path in the workspace, skipped" >&2
                 continue
@@ -962,19 +1012,29 @@ if test -n "$agents"; then
     twin_mounts+=(/agents)
 fi
 masked_host_paths_before=("${masked_host_paths[@]}")
-git_twin=
+# Where the box has the repository, .git and what it names, each held by a
+# mount: at /app, and wherever /agentdir shows the same folder.
+declare -A git_mounts=()
+if test -n "$workspace"; then
+    for git_name in "${git_names[@]}"; do
+        git_mounts[/app/$git_name]=1
+    done
+fi
 for ((i = 0; i < ${#twin_folders[@]}; i++)); do
     twin_folder=${twin_folders[i]}
     twin_mount=${twin_mounts[i]}
     if test -n "$workspace" && test "$twin_mount" = /agentdir; then
         case "$workspace/.git/" in
             "$twin_folder"/*)
-                git_twin=$twin_mount${workspace#"$twin_folder"}/.git
-                if test -n "$git_placeholder"; then
-                    opts+=(--tmpfs "$git_twin:ro,nosuid,nodev,noexec,mode=0555,notmpcopyup")
-                else
-                    opts+=(-v "$workspace/.git:$git_twin:ro")
-                fi ;;
+                for git_name in "${git_names[@]}"; do
+                    git_twin=$twin_mount${workspace#"$twin_folder"}/$git_name
+                    git_mounts[$git_twin]=1
+                    if test -n "$git_placeholder"; then
+                        opts+=(--tmpfs "$git_twin:ro,nosuid,nodev,noexec,mode=0555,notmpcopyup")
+                    else
+                        opts+=(-v "$workspace/$git_name:$git_twin:ro")
+                    fi
+                done ;;
         esac
     fi
     for masked_host_path in "${masked_host_paths_before[@]}"; do
@@ -1082,7 +1142,7 @@ for readwrite_path in "${readwrite_paths[@]}"; do
             exit 1 ;;
     esac
     box_folder_resolve READWRITE "$readwrite_path" || continue
-    for protected_path in "${readonly_paths[@]}" "${!mask_seen[@]}" ${git_twin:+"$git_twin"}; do
+    for protected_path in "${readonly_paths[@]}" "${!mask_seen[@]}" "${!git_mounts[@]}"; do
         case "$inside/" in
             "${protected_path%/}"/*) continue 2 ;;
         esac
@@ -1105,10 +1165,10 @@ for readonly_path in "${readonly_paths[@]}"; do
         esac
     fi
     if test -z "${readonly_seen[$inside]+set}"; then
-        # .git already has this exact mount, at /app and at its second path
-        # under /agentdir, and a hidden folder is read-only as it stands:
-        # Podman refuses duplicate targets.
-        if test "$inside" != /app/.git && test "$inside" != "$git_twin" && test -z "${mask_seen[$inside]+set}"; then
+        # .git and what it names have this exact mount already, at /app and
+        # at a second path under /agentdir, and a hidden folder is read-only
+        # as it stands: Podman refuses duplicate targets.
+        if test -z "${git_mounts[$inside]+set}" && test -z "${mask_seen[$inside]+set}"; then
             opts+=(-v "$outside:$inside:ro")
         fi
         readonly_seen[$inside]=1
@@ -1604,7 +1664,7 @@ box_pid=$!
 # nothing on it gets its mount again, made in the box from here. Until then,
 # two seconds at most, the new one is open to it.
 declare -A protected_kinds=()
-for path in ${workspace:+/app/.git} ${git_twin:+"$git_twin"} "${!readonly_seen[@]}"; do
+for path in "${!git_mounts[@]}" "${!readonly_seen[@]}"; do
     protected_kinds[$path]=read-only
 done
 for path in "${!mask_seen[@]}"; do

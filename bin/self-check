@@ -758,6 +758,29 @@ EOF
             missing_report required "no .git where none was" "$(echo "$boundary_line" | tr -d '\r' | tail -1 | sed 's/^plain-ok$/a .git folder was left behind/')"
         fi
 
+        # A .git file that names a folder beside it: the folder is the
+        # repository, and is read-only too. A .git that is a link is refused.
+        mkdir -p "$boundary_dir/beside/store" "$boundary_dir/link/store"
+        echo 'gitdir: ./store' > "$boundary_dir/beside/.git"
+        ln -s store "$boundary_dir/link/.git"
+        if ! boundary_line=$(cd "$boundary_dir/beside" && env -u PROXY -u TOR -u FRESH -u READONLY -u AGENTDIR -u GIT -u MASK \
+            REPOS_PICK= SOCKETS= AGENTS= \
+            timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
+echo "failed: the folder that a .git file names is writable"
+if touch /app/store/blocked 2>/dev/null; then
+    exit 1
+fi
+echo beside-ok
+EOF
+        ) || test "$(echo "$boundary_line" | tr -d '\r' | tail -1)" != beside-ok; then
+            missing_report required "a repository beside .git" "$(echo "$boundary_line" | tr -d '\r' | tail -1)"
+        elif (cd "$boundary_dir/link" && env -u PROXY -u TOR -u FRESH -u READONLY -u AGENTDIR -u GIT -u MASK \
+            REPOS_PICK= SOCKETS= AGENTS= timeout 150 "$scriptdir/run" true) </dev/null >/dev/null 2>&1; then
+            missing_report required "a repository beside .git" "a box started on a .git that is a link"
+        else
+            ok_report "a repository beside .git" "read-only; a .git that is a link is refused"
+        fi
+
         # The same after the host has replaced both while the box runs: .env
         # as an editor saves it, a new file renamed over the old one, and .git
         # as a repository made again. bin/run needs two seconds to see it.
