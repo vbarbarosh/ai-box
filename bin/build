@@ -119,6 +119,21 @@ if test "$(uname -m)" != x86_64; then
     exit 1
 fi
 
+# One build at a time: each remembers the image it found and puts that one back
+# when it fails, which would undo another that ended well meanwhile. Two clones
+# of ai-box build the same image, so the lock is on the folder podman keeps it
+# in. It is held beside this script, until a second after it has ended: podman
+# leaves programs of its own behind, and a lock they had from here would stay
+# with them.
+graphroot=$(podman info --format '{{.Store.GraphRoot}}')
+exec 9< "$graphroot"
+if ! flock -w 2 9; then
+    echo "another build is running; this one starts when it has ended"
+    flock 9
+fi
+while kill -0 $$ 2>/dev/null; do sleep 1; done </dev/null >/dev/null 2>&1 &
+exec 9<&-
+
 # One ISO week drives every refresh: the token expires the package layer in the
 # Dockerfile, and the base image moves on the same day. The stamp holds the week
 # of the last finished build, so repeat builds inside one week reuse every
@@ -164,15 +179,12 @@ echo "$ubuntu_refresh" > "$stamp"
 # Do it here, once, while you are already waiting for a build, rather than in
 # front of whoever runs bin/run next.
 
-graphroot=$(podman info --format '{{.Store.GraphRoot}}' 2>/dev/null || echo "")
-
 # Free space on the store's filesystem, in bytes. Every file the copy touches
 # changes owner, so little of it can be hardlinked and the fall in free space
 # tracks the copy closely -- 2.6 GB for this image, measured. It is a liveness
 # signal, not a measure of how much is left, so what is reported below is
 # written, not copied.
 free_bytes_of_store () {
-    test -n "$graphroot" || { echo 0; return; }
     df -kP "$graphroot" 2>/dev/null | awk 'NR==2 {print $4 * 1024}'
 }
 
