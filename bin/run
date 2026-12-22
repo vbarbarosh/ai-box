@@ -432,7 +432,8 @@ fi
 # does not enter node_modules, vendor or .git: other people's code and git's
 # own files, and the bulk of a tree; it costs a few hundredths of a second on
 # 25,000 files. The folder it starts in is searched whatever its name is
-# (-mindepth 1). The list is taken at the start: a .env made later is in sight.
+# (-mindepth 1), and so is a disk mounted somewhere below, for the box sees it
+# too. The list is taken at the start: a .env made later is in sight.
 # MASK adds more names, space-separated, relative to the workspace, files and
 # folders, patterns too:
 #   MASK="credentials.json service-account.pem keys" bin/run
@@ -443,7 +444,7 @@ fi
 # them, each ended by a NUL, the templates left out. A file here is whatever is
 # no folder: a password manager puts a named pipe there and answers who reads.
 env_files_print () {
-    find "$@" -xdev -mindepth 1 \( -name node_modules -o -name vendor -o -name .git \) -prune \
+    find "$@" -mindepth 1 \( -name node_modules -o -name vendor -o -name .git \) -prune \
         -o \( -name .env -o -name '.env.*' \) \
         ! -name '*.example' ! -name '*.sample' ! -name '*.template' ! -name '*.dist' \
         ! -type d -print0 2>/dev/null || true
@@ -1165,6 +1166,58 @@ for readonly_path in "${readonly_paths[@]}"; do
             opts+=(-v "$outside:$inside:ro")
         fi
         readonly_seen[$inside]=1
+    fi
+done
+
+# Podman's read-only ends where another filesystem begins: a disk or a share
+# that the host has mounted somewhere below such a folder comes into the box
+# with it, writable. So each gets a read-only mount of its own, where the
+# deepest folder that holds it in the box is read-only: one below a folder of
+# READWRITE stays writable, and one in a hidden folder stays hidden.
+mounts_below_protect () {
+    local opt source target mount_path holder i
+    local sources=() targets=()
+    local -A modes=()
+    for opt in "${opts[@]}"; do
+        case "$opt" in
+            /*:/*)
+                source=${opt%%:*}
+                opt=${opt#*:}
+                target=${opt%%:*}
+                sources+=("$source")
+                targets+=("$target")
+                modes[$target]=${opt#"$target"} ;;
+        esac
+    done
+    for target in "${!mask_seen[@]}"; do
+        modes[$target]=hidden
+    done
+    while read -r _ _ _ _ mount_path _; do
+        printf -v mount_path '%b' "$mount_path"
+        for ((i = 0; i < ${#sources[@]}; i++)); do
+            case "$mount_path" in
+                "${sources[i]}"/*) target=${targets[i]}${mount_path#"${sources[i]}"} ;;
+                *) continue ;;
+            esac
+            holder=$target
+            while test -z "${modes[$holder]+set}"; do
+                holder=${holder%/*}
+            done
+            if test "$holder" != "$target" && test "${modes[$holder]}" = :ro && test -e "$mount_path"; then
+                modes[$target]=:ro
+                opts+=(--mount "type=bind,\"src=${mount_path//\"/\"\"}\",\"dst=${target//\"/\"\"}\",ro")
+            fi
+        done
+    done < /proc/self/mountinfo
+}
+
+# Most hosts have none, so the table of mounts is first searched as one text.
+# It writes a space in a path as \040, which %b reads back.
+printf -v mount_table '%b' "$(</proc/self/mountinfo)"
+for folder in "$workspace" "$repos" "$sockets" "$agentdir" "$agents"; do
+    if test -n "$folder" && [[ "$mount_table" == *" $folder/"* ]]; then
+        mounts_below_protect
+        break
     fi
 done
 

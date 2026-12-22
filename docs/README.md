@@ -287,6 +287,11 @@ mount under `/agentdir`, and every hidden file, the workspace's and those of
 it. `READONLY` is not followed this way: it protects the paths it names, so
 name both.
 
+A disk or a share that the host has mounted somewhere below a folder comes
+into the box with it. It is searched for `.env` as the folder is, and is
+read-only where the folder is. The search is part of the start: a large disk
+below the workspace makes every start slower.
+
 What is hidden or read-only stays so when you replace it while a box runs: a
 `.env` saved by an editor that renames a new file into place, a `.git` made
 again, a folder of `READONLY` put there anew. A mount goes with the file or
