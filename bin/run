@@ -603,11 +603,31 @@ for setting in core.hooksPath=/dev/null submodule.recurse=false push.recurseSubm
 done
 export GIT_CONFIG_COUNT=$config_count
 cd "$workspace" || exit 1
+# request_spool <what>: all the box sends, in $tempdir/request, before anything
+# is done with it. More than request_max bytes is refused, not spooled. The
+# spool is removed however the script ends.
+tempdir=
+trap 'test -z "$tempdir" || rm -rf "$tempdir"' EXIT
+request_spool () {
+    tempdir=$(mktemp -d) || return 1
+    head -c "$((request_max + 1))" > "$tempdir/request" || return 1
+    if test "$(stat -c %s "$tempdir/request")" -gt "$request_max"; then
+        echo "$1 is larger than $((request_max / 1048576)) MiB"
+        return 1
+    fi
+}
 # One relay at a time on a repository, whichever box asks: each reads HEAD
 # and then writes it. The lock is on the .git folder itself, so nothing is
-# added to it.
-exec 9< .git || exit 1
-flock 9 || exit 1
+# added to it. It is taken once the request is there: a box that sends nothing
+# keeps no other waiting. And it is not waited for without end: a box can lock
+# that folder itself, through its read-only mount.
+repository_lock () {
+    exec 9< .git || return 1
+    if ! flock -w 600 9; then
+        echo "the repository has been locked for ten minutes; nothing was done"
+        return 1
+    fi
+}
 check_branch () {
     local current
     current=$(git symbolic-ref --quiet --short HEAD)
@@ -651,19 +671,11 @@ EOF
 # and .gitmodules: the folder of a submodule is a repository the box writes,
 # config included, and once your index names it, your next git status reads
 # that config and runs what it says.
-# A request is 100 MiB at most, message and patch together: more is refused,
-# not spooled. The spool is removed however the script ends.
+# A request is 100 MiB at most, message and patch together.
 request_max=104857600
-tempdir=
-trap 'test -z "$tempdir" || rm -rf "$tempdir"' EXIT
 commit () {
     local message= path masked_path status paths=()
-    tempdir=$(mktemp -d) || return 1
-    head -c "$((request_max + 1))" > "$tempdir/request" || return 1
-    if test "$(stat -c %s "$tempdir/request")" -gt "$request_max"; then
-        echo "commit: the patch is larger than $((request_max / 1048576)) MiB"
-        return 1
-    fi
+    request_spool "commit: the patch" || return 1
     {
         IFS= read -r -d '' message || true
         cat > "$tempdir/patch"
@@ -673,6 +685,7 @@ commit () {
         rm -rf "$tempdir"
         return 1
     fi
+    repository_lock || { rm -rf "$tempdir"; return 1; }
     check_branch || { rm -rf "$tempdir"; return 1; }
     export GIT_INDEX_FILE="$tempdir/index"
     git read-tree HEAD || return 1
@@ -722,10 +735,15 @@ EOF
 # tag goes on the commit the branch is at. A name that is there already on
 # that commit counts as made; on another commit it is refused: no tag is
 # moved or deleted. The name is kept for push, which sends these tags only.
+# A request is 1 MiB at most: the message is held in memory here.
+request_max=1048576
 tag () {
     local name= message head_commit tag_commit
-    IFS= read -r -d '' name || true
-    message=$(cat)
+    request_spool "tag: the message" || return 1
+    {
+        IFS= read -r -d '' name || true
+        message=$(cat)
+    } < "$tempdir/request" || return 1
     case "$name" in
         ""|-*|HEAD|refs/*)
             echo "tag: not a tag name: $name"
@@ -740,6 +758,7 @@ tag () {
         echo "tag: $name is the name of a branch"
         return 1
     fi
+    repository_lock || return 1
     check_branch || return 1
     head_commit=$(git rev-parse --verify HEAD) || return 1
     tag_commit=$(git rev-parse --quiet --verify "refs/tags/$name^{commit}" || true)
@@ -766,6 +785,7 @@ EOF
 # still there. A tag of your own is not sent: it is yours to push.
 push () {
     local name refs=("refs/heads/$branch:refs/heads/$branch")
+    repository_lock || return 1
     if test -s "$tags_file"; then
         while IFS= read -r name; do
             if git rev-parse --quiet --verify "refs/tags/$name" >/dev/null; then
@@ -780,6 +800,7 @@ echo "push: exit $?"
 EOF
     relay_start pull <<'EOF'
 pull () {
+    repository_lock || return 1
     check_branch || return 1
     git fetch --no-tags --no-recurse-submodules origin "+refs/heads/$branch:refs/remotes/origin/$branch" || return
     if git merge --no-edit "refs/remotes/origin/$branch"; then
