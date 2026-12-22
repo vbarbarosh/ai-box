@@ -410,7 +410,9 @@ you take its work. A patch that does not apply to `HEAD` as it is now is
 refused, and so is one touching a file the box sees masked (`.env`, `MASK`),
 or one that adds or changes a submodule entry or `.gitmodules`: the folder of
 a submodule is a repository the box writes, and your git would read its
-config. Submodules are yours to commit.
+config. Submodules are yours to commit and to push: none of the four goes into
+one, whatever `submodule.recurse` and `push.recurseSubmodules` say in your
+settings.
 From paths, the agent names every file, new, changed or deleted; no globs, no
 `-a`. No force, no other branch, no amend, rebase or reset: there is no
 command for them. If you switch the branch on the host, `commit`, `tag` and

@@ -520,16 +520,19 @@ trap '' PIPE
 export GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1
 unset GIT_INDEX_FILE
 # No hook runs for the box: core.hooksPath set to a place that holds none,
-# for every git below and whatever git starts itself. And git's own tidying
+# for every git below and whatever git starts itself. None goes into a
+# submodule, whatever your settings say: its folder is a repository the box
+# writes, and git in it runs what its config names. And git's own tidying
 # stays in the foreground, so it ends before the next relay takes its turn.
-# Both go after any configuration your environment already passes; the last
+# They go after any configuration your environment already passes; the last
 # one wins.
 config_count=${GIT_CONFIG_COUNT:-0}
-export "GIT_CONFIG_KEY_$config_count=core.hooksPath"
-export "GIT_CONFIG_VALUE_$config_count=/dev/null"
-export "GIT_CONFIG_KEY_$((config_count + 1))=gc.autoDetach"
-export "GIT_CONFIG_VALUE_$((config_count + 1))=false"
-export GIT_CONFIG_COUNT=$((config_count + 2))
+for setting in core.hooksPath=/dev/null submodule.recurse=false push.recurseSubmodules=no gc.autoDetach=false; do
+    export "GIT_CONFIG_KEY_$config_count=${setting%%=*}"
+    export "GIT_CONFIG_VALUE_$config_count=${setting#*=}"
+    config_count=$((config_count + 1))
+done
+export GIT_CONFIG_COUNT=$config_count
 cd "$workspace" || exit 1
 # One relay at a time on a repository, whichever box asks: each reads HEAD
 # and then writes it. The lock is on the .git folder itself, so nothing is
