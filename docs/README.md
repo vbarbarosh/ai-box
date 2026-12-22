@@ -742,9 +742,10 @@ as root, and nothing else. It is the box's one way to root, so it takes
 package names alone (an option, a file, a version, or a name ending in `-`,
 which apt-get reads as "remove", is refused) and drops the caller's
 environment before apt-get starts, keeping only the proxy `PROXY` gave the
-box: `APT_CONFIG` alone would hand apt-get a hook to run as root. It is a
-small C program with the setuid bit, `files/apt-install.c`, since Linux
-ignores the bit on a script.
+box: `APT_CONFIG` alone would hand apt-get a hook to run as root. A name that
+no package has is an error; apt-get by itself takes the dot in `node.js` for a
+pattern, and installs all that matches. It is a small C program with the setuid
+bit, `files/apt-install.c`, since Linux ignores the bit on a script.
 
 - What it installs lands in the box's own `/usr`, `/etc` and `/var` and ends
   with the box. A tool every box needs belongs in the Dockerfile.

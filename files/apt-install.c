@@ -200,13 +200,16 @@ int main(int argc, char *argv[])
         fputs("apt-install: apt-get update failed; installing from the lists there are\n", stderr);
     }
 
-    char *install_args[7 + PACKAGES_MAX + 1] = {
-        "apt-get", "-q", "-y", "--no-install-recommends", "-o", "DPkg::Lock::Timeout=120", "install",
+    // Pattern-Only: a name that no package has is an error. Without it apt-get
+    // takes the dot in node.js for a pattern and installs all that matches.
+    char *install_args[9 + PACKAGES_MAX + 1] = {
+        "apt-get", "-q", "-y", "--no-install-recommends", "-o", "DPkg::Lock::Timeout=120",
+        "-o", "APT::Cmd::Pattern-Only=true", "install",
     };
     for (int i = 1; i < argc; i++) {
-        install_args[6 + i] = argv[i];
+        install_args[8 + i] = argv[i];
     }
-    install_args[6 + argc] = NULL;
+    install_args[8 + argc] = NULL;
     execv(APT_GET, install_args);
     perror("apt-install: " APT_GET);
     return 1;
