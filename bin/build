@@ -49,6 +49,9 @@ esac
 # goes to data/logs/build-<local time>.log, so a failure can be read back
 # whole after the terminal is gone.
 mkdir -p data/logs
+# data/ is for you alone: the agents' conversations and settings are in it, and
+# run.log, whose lines hold the prompts given as arguments.
+chmod 700 data
 log=$PWD/data/logs/build-`date +%Y%m%d_%H%M%S`.log
 exec > >(tee -a $log) 2>&1
 echo "$scriptname: started `date '+%F %T %Z'`; whole output in $log"

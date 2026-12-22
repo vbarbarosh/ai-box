@@ -323,6 +323,11 @@ echo
 # Agent state, all under $short, undotted here and dotted inside the box.
 # Named by leaf so the columns stay aligned.
 echo "mounts bin/run will make ${dim}(box state under $short)${reset}"
+if test -n "$(find -H "$data" -maxdepth 0 -perm /077 2>/dev/null)"; then
+    missing_report optional "data" "other accounts can read it; chmod 700 $short"
+elif test -d "$data"; then
+    ok_report "data" "readable by you alone"
+fi
 if test -d "$data/claude";      then ok_report "claude"      "agent state, rw";   else missing_report optional "claude"      "created on first run"; fi
 if test -f "$data/claude.json"; then ok_report "claude.json" "agent config, rw";  else missing_report optional "claude.json" "created on first run"; fi
 if test -d "$data/codex";       then ok_report "codex"       "agent state, rw";   else missing_report optional "codex"       "created on first run"; fi
