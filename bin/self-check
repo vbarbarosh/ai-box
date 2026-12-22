@@ -823,6 +823,25 @@ EOF
             ok_report "a repository beside .git" "read-only; a .git that is a link is refused"
         fi
 
+        # The default ~/repos and ~/sockets may be links: one to the home
+        # folder is refused, as REPOS=~ is, before podman is called.
+        home_fault=
+        for name in repos sockets; do
+            mkdir -p "$boundary_dir/home-$name"
+            ln -s . "$boundary_dir/home-$name/$name"
+            home_line=$(cd "$boundary_dir/plain" && env -u PROXY -u TOR -u FRESH -u READONLY -u AGENTDIR -u GIT -u MASK \
+                -u REPOS -u REPOS_PICK -u SOCKETS -u AGENTS HOME="$boundary_dir/home-$name" \
+                timeout 150 "$scriptdir/run" true 2>&1 </dev/null | head -n 1) || true
+            if [[ "$home_line" != *"contains your home directory"* ]]; then
+                home_fault="no refusal of a link at ~/$name: ${home_line:-the box started}"
+            fi
+        done
+        if test -z "$home_fault"; then
+            ok_report "links to your home folder" "refused at ~/repos and ~/sockets"
+        else
+            missing_report required "links to your home folder" "$home_fault"
+        fi
+
         # The same after the host has replaced both while the box runs: .env
         # as an editor saves it, a new file renamed over the old one, and .git
         # as a repository made again. bin/run needs two seconds to see it.

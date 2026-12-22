@@ -137,6 +137,7 @@ would see `/tmp/ssh-*/agent.*` and could use every key in it). `pull` and
 
 `REPOS`, `SOCKETS`, `AGENTDIR` and `AGENTS` are each refused, with the
 reason, when the path is not a folder, is `/`, or holds your home directory.
+So is a default `~/repos` or `~/sockets` that is a link to such a folder.
 The workspace and `AGENTDIR`, the two writable ones, are refused when they
 hold the folder of the run itself (`ai-box.*` under `$XDG_RUNTIME_DIR`, or
 under `/tmp` without it): the host runs the relay scripts kept there.

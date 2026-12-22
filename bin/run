@@ -155,6 +155,22 @@ if test -n "$workspace"; then
     ssh_agent_refuse "the workspace" "$workspace"
 fi
 
+# home_refuse <what names it> <folder>: a folder of the host beside the
+# workspace is never / and never holds your home folder: the box would read
+# every dotfile and key there. A default is asked as a named one is, for
+# ~/repos may be a link.
+home_refuse () {
+    case "$home/" in
+        "$2"/*)
+            echo "error: $1 ($2) contains your home directory ($home)" >&2
+            exit 1 ;;
+    esac
+    if test "$2" = /; then
+        echo "error: refusing to mount / as $1" >&2
+        exit 1
+    fi
+}
+
 # How to get the image, said once podman has failed for want of it. Asked
 # before every start, `podman image exists` took 50 ms of each. --pull=never
 # keeps podman from looking for `ai-box` in a registry.
@@ -808,6 +824,7 @@ if test -n "${REPOS_PICK+set}" && test "${#repos_pick[@]}" = 0; then
 elif test -z "${REPOS+set}"; then
     if test -e "$HOME/repos"; then
         repos=$(realpath "$HOME/repos")
+        home_refuse "the default ~/repos" "$repos"
         ssh_agent_refuse "the default ~/repos" "$repos"
     fi
 elif test -n "$REPOS"; then
@@ -816,15 +833,7 @@ elif test -n "$REPOS"; then
         exit 1
     fi
     repos=$(realpath "$REPOS")
-    case "$home/" in
-        "$repos"/*)
-            echo "error: REPOS ($repos) contains your home directory ($home)" >&2
-            exit 1 ;;
-    esac
-    if test "$repos" = /; then
-        echo "error: refusing to mount / as REPOS" >&2
-        exit 1
-    fi
+    home_refuse REPOS "$repos"
     ssh_agent_refuse REPOS "$repos"
 fi
 
@@ -911,6 +920,7 @@ sockets=
 if test -z "${SOCKETS+set}"; then
     if test -e "$HOME/sockets" && test -z "$gateway"; then
         sockets=$(realpath "$HOME/sockets")
+        home_refuse "the default ~/sockets" "$sockets"
         ssh_agent_refuse "the default ~/sockets" "$sockets"
     fi
 elif test -n "$SOCKETS"; then
@@ -919,15 +929,7 @@ elif test -n "$SOCKETS"; then
         exit 1
     fi
     sockets=$(realpath "$SOCKETS")
-    case "$home/" in
-        "$sockets"/*)
-            echo "error: SOCKETS ($sockets) contains your home directory ($home)" >&2
-            exit 1 ;;
-    esac
-    if test "$sockets" = /; then
-        echo "error: refusing to mount / as SOCKETS" >&2
-        exit 1
-    fi
+    home_refuse SOCKETS "$sockets"
     ssh_agent_refuse SOCKETS "$sockets"
 fi
 if test -n "$sockets"; then
@@ -949,15 +951,7 @@ if test -n "$agentdir"; then
         exit 1
     fi
     agentdir=$(realpath "$agentdir")
-    case "$home/" in
-        "$agentdir"/*)
-            echo "error: AGENTDIR ($agentdir) contains your home directory ($home)" >&2
-            exit 1 ;;
-    esac
-    if test "$agentdir" = /; then
-        echo "error: refusing to mount / as AGENTDIR" >&2
-        exit 1
-    fi
+    home_refuse AGENTDIR "$agentdir"
     ssh_agent_refuse AGENTDIR "$agentdir"
     rundir_refuse AGENTDIR "$agentdir"
     if test -n "${READWRITE:-}"; then
@@ -981,15 +975,7 @@ if test -n "$agents"; then
         exit 1
     fi
     agents=$(realpath "$agents")
-    case "$home/" in
-        "$agents"/*)
-            echo "error: AGENTS ($agents) contains your home directory ($home)" >&2
-            exit 1 ;;
-    esac
-    if test "$agents" = /; then
-        echo "error: refusing to mount / as AGENTS" >&2
-        exit 1
-    fi
+    home_refuse AGENTS "$agents"
     ssh_agent_refuse AGENTS "$agents"
     opts+=(-v "$agents:/agents:ro")
 fi
