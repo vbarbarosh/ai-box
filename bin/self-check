@@ -215,7 +215,8 @@ fi
 # bin/run limits the box (--pids-limit, --memory, --cpus) only through the
 # controllers systemd delegates to this session. Missing ones mean the box
 # runs uncapped, not that it fails.
-controllers=$(cat "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/cgroup.controllers" 2>/dev/null || true)
+session_cgroup=/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service
+controllers=$(cat "$session_cgroup/cgroup.controllers" 2>/dev/null || true)
 controllers_delegated=; controllers_missing=
 for controller in pids memory cpu; do
     case " $controllers " in
@@ -229,6 +230,24 @@ elif test -n "$controllers_delegated"; then
     missing_report optional "cgroup delegation" "have${controllers_delegated}; box runs without${controllers_missing} limit"
 else
     missing_report optional "cgroup delegation" "none; box runs with no limits (needs a systemd user session)"
+fi
+
+# bin/run puts every box in aibox.slice, whose limit is for all of them
+# together. Podman reaches a slice over the bus of the systemd session, and
+# the first start makes this one.
+session_bus=/run/user/$(id -u)/bus
+is_slice_usable=
+if [[ " $controllers " == *" memory "* ]] && test -S "$session_bus"; then
+    is_slice_usable=1
+fi
+slice_memory=$(cat "$session_cgroup/aibox.slice/memory.max" 2>/dev/null || true)
+if test -z "$is_slice_usable"; then
+    missing_report optional "all boxes together" "no memory limit; needs the memory controller and $session_bus (apt: dbus-user-session)"
+elif test -z "$slice_memory" || test "$slice_memory" = max; then
+    missing_report optional "all boxes together" "no memory limit yet; the first bin/run sets it"
+else
+    slice_used=$(cat "$session_cgroup/aibox.slice/memory.current" 2>/dev/null || echo 0)
+    ok_report "all boxes together" "memory $(format_bytes "$slice_memory"), $(format_bytes "$slice_used") of it in use"
 fi
 
 echo
@@ -929,19 +948,26 @@ EOF
         wait "$readonly_writer" 2>/dev/null || true
         readonly_writer=
 
-        # The box ends with bin/run: SIGTERM to the one ends the other.
+        # The box ends with bin/run: SIGTERM to the one ends the other. While it
+        # runs, its place on the host is read: outside aibox.slice, the limit of
+        # all boxes together would not count it.
         sleep_seconds=$((80000 + $$ % 6000))
         ( cd "$boundary_dir/plain" && exec env -u PROXY -u TOR -u FRESH -u READONLY -u AGENTDIR -u GIT -u MASK \
+            -u MEMORY -u DBUS_SESSION_BUS_ADDRESS \
             REPOS_PICK= SOCKETS= AGENTS= "$scriptdir/run" sleep "$sleep_seconds" </dev/null >/dev/null 2>&1 ) &
         boundary_run=$!
         is_box_seen=
+        box_cgroup=
         for attempt in $(seq 60); do
-            if podman ps --no-trunc --format '{{.Command}}' 2>/dev/null | grep -q "sleep $sleep_seconds"; then
+            box_id=$(podman ps --no-trunc --format '{{.ID}} {{.Command}}' 2>/dev/null | awk -v command="sleep $sleep_seconds" 'index($0, command) { print $1 }' || true)
+            if test -n "$box_id"; then
                 is_box_seen=1
+                box_cgroup=$(podman inspect --format '{{.State.CgroupPath}}' "$box_id" 2>/dev/null || true)
                 break
             fi
             sleep 0.5
         done
+        slice_memory=$(cat "$session_cgroup/aibox.slice/memory.max" 2>/dev/null || true)
         kill -TERM "$boundary_run" 2>/dev/null || true
         wait "$boundary_run" 2>/dev/null || true
         is_box_gone=
@@ -956,6 +982,13 @@ EOF
             ok_report "the box ends with bin/run" "SIGTERM to bin/run stopped it"
         else
             missing_report required "the box ends with bin/run" "seen: ${is_box_seen:-no}, gone: ${is_box_gone:-no}"
+        fi
+        if test -n "$is_slice_usable"; then
+            case "$box_cgroup:$slice_memory" in
+                *:|*:max) missing_report required "all boxes together" "aibox.slice has no memory limit" ;;
+                */aibox.slice/*) ok_report "all boxes together" "memory $(format_bytes "$slice_memory"), and a box counts in it" ;;
+                *) missing_report required "all boxes together" "a box stands outside aibox.slice: ${box_cgroup:-not seen}" ;;
+            esac
         fi
 
         # The build tries its tools as root, and root walks into a folder

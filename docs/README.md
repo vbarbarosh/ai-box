@@ -685,7 +685,7 @@ reports which):
 | variable | default | |
 |---|---|---|
 | `PIDS` | 4096 | `--pids-limit`; a fork bomb inside stops here |
-| `MEMORY` | three quarters of the host's RAM | `--memory` and `--memory-swap`, the same value: all the box gets, with no swap past it; the box is OOM-killed, the host is not |
+| `MEMORY` | three quarters of the host's RAM | `--memory` and `--memory-swap`, the same value: all the box gets, with no swap past it; there the kernel ends a program in the box |
 | `CPUS` | unlimited | `--cpus` |
 
 Set one to `0` to lift it. A limit whose controller is not delegated is
@@ -693,6 +693,27 @@ left out without a word, and the box starts all the same: `bin/self-check`
 says which are delegated. `bin/self-check --deep` reads the limits from
 inside a box: each delegated one must have arrived, the memory one with no
 swap past it.
+
+Together, all your boxes on a machine have one more limit: three quarters of
+its RAM. Several boxes, each under its own, can fill the RAM between them,
+and then the whole machine stands still, ssh included. So they stand in one
+slice of your systemd session, `aibox.slice`, and the limit is the slice's:
+when the boxes reach it, the kernel ends the largest program in one of them,
+and the last quarter of the RAM stays the host's. The boxes may stand still
+for some seconds before that; the machine does not.
+
+```bash
+systemctl --user status aibox.slice
+                   # the boxes, and the memory they use together
+sudo journalctl -k -g 'Killed process'
+                   # what the kernel has ended, and when
+systemctl --user set-property aibox.slice MemoryMax=50G
+                   # another limit for all of them, a size or a percentage
+                   # of the RAM: at once, and after every reboot
+```
+
+A box given more than that by `MEMORY`, or `MEMORY=0`, stands outside the
+slice: it has what you named, and the others keep their limit.
 
 `bin/run` also puts a real init at PID 1 (`--init`, Podman's own
 `catatonit`) whenever the host has it, so orphaned processes are reaped and
