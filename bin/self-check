@@ -187,6 +187,32 @@ else
     missing_report required "/dev/net/tun" "modprobe tun"
 fi
 
+# GPU=1 gives a box the host's video card, by the render nodes that open for
+# the user who runs the box. Most servers have none, and a box needs none.
+# bash asks the kernel; Ubuntu 26.04's /usr/bin/test does not, and calls a node
+# closed that opens by a group.
+gpu_node=
+gpu_node_closed=
+as_me=()
+if test "$(id -u)" -eq 0 && test -n "${SUDO_USER-}"; then
+    as_me=(sudo -n -u "$SUDO_USER")
+fi
+for path in /dev/dri/renderD*; do
+    if "${as_me[@]}" bash -c 'test -r "$1" && test -w "$1"' bash "$path"; then
+        gpu_node=$path
+    elif test -e "$path"; then
+        gpu_node_closed=$path
+    fi
+done
+if test -n "$gpu_node"; then
+    gpu_driver=$(basename "$(readlink "/sys/class/drm/${gpu_node##*/}/device/driver" 2>/dev/null || echo unknown)")
+    ok_report "video card" "$gpu_node, driver $gpu_driver: for a box with GPU=1"
+elif test -n "$gpu_node_closed"; then
+    missing_report optional "video card" "$gpu_node_closed is closed to you; docs/README.md, The video card"
+else
+    ok_report "video card" "none here for GPU=1 to give"
+fi
+
 if test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs; then
     ok_report "cgroup v2" ""
 else
@@ -497,8 +523,9 @@ if test -n "$deep"; then
         deep_dir=$(mktemp -d)
         mkdir -p "$deep_dir/nested"
         # The caller's READWRITE is reported above; the boxes below start
-        # without it, and the one that tries it names its own.
-        unset READWRITE
+        # without it and without GPU, and the one that tries either names its
+        # own.
+        unset READWRITE GPU
         # In a scratch folder and without the caller's settings, as every
         # check below: the answer must not depend on where this was run.
         # stdin is redirected, so bin/run asks for no tty and the output has
@@ -1185,6 +1212,31 @@ EOF
             fi
         else
             missing_report required "limits of a box" "$(echo "$limits_line" | tr -d '\r' | tail -1)"
+        fi
+
+        # GPU=1, where the host has a video card that opens for you: the box's
+        # user opens it too, and nothing else of /dev/dri is there. Said and no
+        # more: a box works without the card, so it is no reason to fail a build.
+        if test -n "$gpu_node"; then
+            if gpu_line=$(cd "$deep_dir/nested" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR \
+                REPOS_PICK= SOCKETS= AGENTS= GPU=1 \
+                timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
+# Each step says its name first: the last line printed is the one that failed.
+echo "failed: the box was not told of the card"
+test "${AI_BOX_GPU:-}" = 1
+for path in /dev/dri/*; do
+    echo "failed: $path is in the box"
+    [[ "$path" == /dev/dri/renderD* ]]
+    echo "failed: $path does not open for the box's user"
+    (: <> "$path") 2>/dev/null
+done
+echo gpu-ok
+EOF
+            ) && test "$(echo "$gpu_line" | tr -d '\r' | tail -1)" = gpu-ok; then
+                ok_report "the video card in a box" "GPU=1: $gpu_node opens for the box's user"
+            else
+                missing_report optional "the video card in a box" "$(echo "$gpu_line" | tr -d '\r' | tail -1)"
+            fi
         fi
 
         # A folder of the host that stands in the box twice. An agent that

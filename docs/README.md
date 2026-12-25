@@ -9,8 +9,8 @@ host. Everything it creates is discarded when you leave.
 **The safest way is the default.** What protects the host is on without
 being asked for: `.git` is read-only, the `.env` files are hidden, a folder
 that is no repository does not become one in the box, no hook runs for the
-box. What gives the box more (`GIT=commit`, `AGENTDIR`, a wider `REPOS`) is
-what you name when you start it.
+box. What gives the box more (`GIT=commit`, `AGENTDIR`, a wider `REPOS`,
+`GPU=1`) is what you name when you start it.
 
 ## What the host needs
 
@@ -71,7 +71,8 @@ bin/self-check     # report what is here and what is not; --deep also starts
                    # boxes: a container inside one, the boundary tried from
                    # inside (.git, the masks, the relay, a folder mounted
                    # twice, the end), the image's tools started as the
-                   # box's user, the box's limits read from inside, and
+                   # box's user, the box's limits read from inside, the
+                   # video card opened where the host has one, and
                    # PROXY=tor's one way out, which needs Tor's network
 bin/build          # build the image (tag: ai-box), fill data/extras, check it
                    # with self-check --deep; a build that does not finish
@@ -112,6 +113,9 @@ PROXY=tor bin/run claude
 PROXY=me@my-vps bin/run claude
                    # ...the same through your own server, over ssh, as if
                    # the box ran there
+GPU=1 bin/run claude
+                   # ...with the host's video card to draw and compute on;
+                   # see The video card
 CLAUDE_CODE_OAUTH_TOKEN=... bin/run claude
                    # ...signed in to that account instead of the shared one;
                    # ANTHROPIC_API_KEY for a key of the Claude Console;
@@ -244,6 +248,7 @@ See [the official Codex login reference](https://learn.chatgpt.com/docs/develope
 | `data/images` → `/var/lib/shared` | rw | the shared image store, when it exists |
 | `data/extras` → `/opt/extras` | overlay | browsers, whisper model, Chrome, `claude`, `codex`, `pi`, the Claude Agent SDK; writes end with the box. See [Browsers, model and agent CLIs](#browsers-model-and-agent-clis) |
 | sockets → `/run/git` | ro | with `GIT=commit`: `commit`, `push` and `pull` ask the host |
+| `/dev/dri/renderD*` | rw | with `GPU=1`: the host's video card, where it opens for you. See [The video card](#the-video-card) |
 
 Agent state is kept out of your home dotfiles: a box logs in, keeps its
 history and rewrites its config without touching the `~/.claude` or
@@ -565,6 +570,46 @@ The gateway and its network go when `bin/run` ends, also when it is ended
 by a signal and killed a moment later. After a bare `kill -9` of `bin/run`
 they stay, as the box does, which keeps its way out; once that box has
 ended, the next start with `PROXY` or `TOR` removes them.
+
+### The video card
+
+```bash
+GPU=1 bin/run claude
+```
+
+The box gets the host's video card to draw and compute on: OpenGL, a
+browser's WebGL, Vulkan. What goes in is the card's render nodes,
+`/dev/dri/renderD*`, each that opens for you, and never `/dev/dri/card*`,
+which holds the screen. In the box `AI_BOX_GPU=1` says so. Where the host has
+no card, or one closed to you, `bin/run` warns and the box starts without.
+
+`bin/self-check` says whether the card opens for you. Most hosts keep it for
+the group `render`. This opens it to every account of the host, at once and
+after every reboot:
+
+```bash
+echo 'SUBSYSTEM=="drm", KERNEL=="renderD*", MODE="0666"' | sudo tee /etc/udev/rules.d/70-render-node.rules
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=drm --sysname-match='renderD*'
+```
+
+`sudo usermod -aG render $USER` opens it to you alone, from your next login
+on, but then the box gets your groups too, as said below.
+
+- **The host's kernel.** A program in the box talks to the card's driver,
+  which is a part of that kernel: a fault in it is a way out of the box, and
+  a program that hangs the card hangs it for everyone who uses it.
+- **Your groups.** Where the card opens for you by a group, the box has every
+  group you have on the host, since podman leaves it all of them or none. A
+  file or a socket in a mounted folder that one of them opens is then open to
+  the box. With the rule above it has none of them.
+- **Memory.** What a program takes on an AMD card built into the processor is
+  the host's RAM, up to half of it, and no limit of the box counts it.
+- **Drivers.** The image has OpenGL for AMD and Intel cards. Vulkan is
+  `apt-install mesa-vulkan-drivers`, 136 MB. CUDA and ROCm need more of the
+  host than a render node, and `GPU=1` does not give it.
+- **A headless Chrome** takes the card only when told to:
+  `--use-angle=gl-egl --ignore-gpu-blocklist`, both.
 
 ### Where the box keeps its state
 

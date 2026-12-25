@@ -27,6 +27,7 @@ usage_print () {
     echo "  PROXY=tor              every connection of the box through Tor, none around it"
     echo "  PROXY=<user@server>    every connection through your server, over ssh"
     echo "  TOR=1                  the same as PROXY=tor"
+    echo "  GPU=1                  the host's video card, to draw and compute on"
     echo "  PIDS, MEMORY, CPUS     the box's limits"
     echo "  CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, CODEX_API_KEY, OPENAI_API_KEY"
     echo "                         the agent's own sign-in"
@@ -111,6 +112,14 @@ case "$gateway" in
             echo "error: PROXY=$gateway goes over ssh, and this host has no ssh" >&2
             exit 1
         fi ;;
+esac
+
+# GPU=1: the host's video card in the box; the part below the limits puts it in.
+case "${GPU:-}" in
+    ""|0|1) ;;
+    *)
+        echo "error: GPU=$GPU; GPU=1 gives the box the host's video card" >&2
+        exit 1 ;;
 esac
 
 # The workspace is the directory you ran this from, handed to the box
@@ -1342,6 +1351,35 @@ if test "$memory" != 0 && is_delegated memory && test -S "${session_bus#*=}" \
     fi
 fi
 opts+=("${slice_opts[@]}")
+
+# GPU=1: the host's video card, by its render nodes: a program draws and
+# computes there, and nothing more. Each that you may open goes in, and never
+# /dev/dri/card*, which holds the screen.
+#
+# The right to open one mostly comes from a group, render, and a box has none
+# of your groups. keep-groups leaves it all of them: beside --userns podman
+# has no way to leave it one. Where the card opens without them the
+# entrypoint, which AI_BOX_GPU tells of the card, takes them away again.
+if test "${GPU:-}" = 1; then
+    is_gpu_given=
+    gpu_node_closed=
+    for path in /dev/dri/renderD*; do
+        if test -r "$path" && test -w "$path"; then
+            opts+=(--device "$path")
+            is_gpu_given=1
+        elif test -e "$path"; then
+            gpu_node_closed=$path
+        fi
+    done
+    if test -n "$is_gpu_given"; then
+        opts+=(--group-add keep-groups --env AI_BOX_GPU=1)
+    elif test -n "$gpu_node_closed"; then
+        echo "warning: GPU=1, but $gpu_node_closed is closed to you: the box starts without the video" >&2
+        echo "         card. How to open it: docs/README.md, The video card" >&2
+    else
+        echo "warning: GPU=1, but this host has no video card: the box starts without one" >&2
+    fi
+fi
 
 # A real init as PID 1: it reaps the orphans that daemonized services and
 # agent subprocesses leave behind, and forwards SIGTERM so `podman stop` ends

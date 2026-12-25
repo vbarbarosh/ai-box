@@ -28,8 +28,17 @@ if test -n "${AI_BOX_PATH:-}"; then
     unset AI_BOX_PATH
 fi
 
+# With the host's video card in the box (GPU=1) root has your groups of the
+# host here, since the right to open the card may come from one of them. Where
+# the card opens without them the program gets none, as in any other box.
+groups=--init-groups
+if test -n "${AI_BOX_GPU:-}" && ! /usr/bin/setpriv --reuid=ubuntu --regid=ubuntu --init-groups \
+    /bin/bash -c 'for path; do test -r "$path" && test -w "$path" || exit 1; done' bash /dev/dri/renderD*; then
+    groups=--keep-groups
+fi
+
 exec /usr/bin/setpriv \
     --reuid=ubuntu \
     --regid=ubuntu \
-    --init-groups \
+    "$groups" \
     "$@"
