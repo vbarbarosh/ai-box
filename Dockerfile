@@ -573,6 +573,18 @@ RUN --mount=type=cache,target=/var/cache/apt \
     && ssh -V \
     && printf 'tor=%s\nprivoxy=%s\nopenssh-client=%s\n' "$(dpkg-query -W -f='${Version}' tor)" "$(dpkg-query -W -f='${Version}' privoxy)" "$(dpkg-query -W -f='${Version}' openssh-client)" >> /etc/ai-box/versions
 
+# `stat` is GNU's. Ubuntu 26.04 gives the usual names to the Rust coreutils and
+# has GNU's beside them, this one as gnustat. The Rust stat (0.10.0) passes a
+# time through a floating-point number, so the last of its nanoseconds are
+# wrong, and Codex goes by them: its installer notes the time of the link to the
+# current version, and Codex, finding another there, takes the note for stale
+# and never deletes an old version, 480 MB each. The Rust coreutils have
+# corrected it since: this step goes once Ubuntu has that release.
+RUN ln -s /usr/bin/gnustat /usr/local/bin/stat \
+    && touch -d @1767323045.123456789 /tmp/stat-probe \
+    && test "$(stat -c %.9Y /tmp/stat-probe)" = 1767323045.123456789 \
+    && rm /tmp/stat-probe
+
 # =============================================================================
 # Local content
 #

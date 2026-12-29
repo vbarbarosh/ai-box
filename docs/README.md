@@ -635,6 +635,12 @@ lines of the months before to `run-<year>-<month>.log`, a file for each. A
 build removes the build logs and the months that are older, by the month in
 their names; nothing else in the folder is touched.
 
+Codex's background server keeps its own program in `data/codex/packages`, about
+480 MB a version: the current one and the one before. It deletes the older
+ones itself as it updates, going by a time that `stat` prints. So the image's
+`stat` is GNU's: with the Rust one of Ubuntu 26.04, which prints that time
+wrong, no version is ever deleted.
+
 This is not an app you install once. You pull the repo and rebuild it, often
 more than once a day, so its state belongs beside the tree it was built from:
 one directory holds all of it, `rm -rf data` is the whole reset, and it leaves
