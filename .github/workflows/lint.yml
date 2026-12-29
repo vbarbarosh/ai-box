@@ -92,10 +92,5 @@ jobs:
         with:
           node-version: 26
 
-      # The linter checks a file by its extension; the node scripts have none.
       - name: rules linter
-        run: |
-          dir=$(mktemp -d)
-          cp bin/usage "$dir/usage.cjs"
-          cp files/bin.ai/tts "$dir/tts.cjs"
-          npx -y vbarbarosh/rules "$dir"
+        run: npx --allow-git=all -y vbarbarosh/rules bin files
