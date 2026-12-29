@@ -1836,8 +1836,8 @@ fi
 # middle of it. Before the id file is written there is no container yet,
 # and the signal goes to podman run. Ctrl-C with a terminal never gets here:
 # the tty is raw and the box sees the keystroke. Only a bare SIGKILL to
-# bin/run leaves the box running, and once it ends, in `podman ps -a` until
-# `podman rm`.
+# bin/run leaves the box running, and once it ends, in `podman ps -a`, as a
+# power cut leaves every box. bin/build removes it a week later.
 box_stop () {
     trap '' HUP INT TERM
     if test -s "$rundir/cid"; then

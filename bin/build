@@ -12,7 +12,8 @@ usage_print () {
     echo "usage: $scriptname"
     echo "Builds the image (tag: ai-box), fills data/extras and runs self-check --deep;"
     echo "its whole output also goes to data/logs/build-<time>.log. The logs there"
-    echo "that are older than three months are removed."
+    echo "that are older than three months are removed, and of podman's store the old"
+    echo "images, the boxes a power cut left and what builds stopped half way left."
 }
 
 # Before the log and the trap: asking for the usage starts no build.
@@ -391,18 +392,80 @@ if test "$check_status" != 0; then
 fi
 is_image_pending=
 
-# Each build leaves the previous ai-box untagged, and podman keeps them all.
-# Remove them now that the new one is built and filled; podman removes an
-# image's build steps with it when no other image shares them. One a container
-# still uses, a running box or a stopped one, stays: podman refuses to remove
-# it, and the next build tries again.
+# What no box uses goes, now that the new image is built and filled. First what
+# was cut off half way, for each piece of it holds an image as well:
+#
+#   a box     bin/run removes its own, unless a power cut or a SIGKILL ends
+#             bin/run first: the box stays then, with all it wrote.
+#   a build   one that is stopped, by Ctrl-C too, leaves a container for each
+#             of its steps, and all but the first stand on images of ai-box.
+#
+# A build's containers go a day after, for no build takes a day. A box goes a
+# week after: what its agent wrote in it can be taken out until then.
 before=$(free_bytes_of_store)
+day_ago=$(($(date +%s) - 86400))
+week_ago=$((day_ago - 6 * 86400))
 removed=
-for id in $(podman images --quiet --no-trunc --filter dangling=true); do
-    case "$(podman image inspect --format '{{.NamesHistory}}' $id 2>/dev/null)" in
-        *localhost/ai-box:*) ;;
+
+# is_image_of_ai_box <id>: once named ai-box, or a step of a build that came to
+# no end. An image of yours built FROM ai-box has every step of it, the
+# entrypoint too, and is none.
+is_image_of_ai_box () {
+    case "$(podman image inspect --format '{{.NamesHistory}} {{range .History}}{{.CreatedBy}} {{end}}' "$1" 2>/dev/null)" in
+        *localhost/ai-box:*) return 0 ;;
+        *' ENTRYPOINT '*) return 1 ;;
+        *UBUNTU_REFRESH*) return 0 ;;
+    esac
+    return 1
+}
+
+# A box is told from your other containers by the id file bin/run had podman
+# write. One that a power cut ended has no time of its end: its start counts.
+# In its first day it may be its bin/run's still to remove, and is not named.
+for id in $(podman ps --all --quiet --no-trunc --filter status=exited --filter status=created); do
+    # One that is gone since the list was made is passed over.
+    line=$(podman container inspect --format '{{.State.FinishedAt.Unix}} {{.Created.Unix}} {{.HostConfig.ContainerIDFile}} {{.Name}}{{range .Mounts}}{{if eq .Destination "/app"}} on {{.Source}}{{end}}{{end}}' "$id" 2>/dev/null) || continue
+    read -r time_ended time_created id_file box <<< "$line"
+    case "$id_file" in
+        */ai-box.*/cid) ;;
         *) continue ;;
     esac
+    if test "$time_ended" -lt "$time_created"; then
+        time_ended=$time_created
+    fi
+    if test "$time_ended" -lt "$week_ago" && podman rm -v "$id" >/dev/null; then
+        echo "removed the box $box: cut off a week ago"
+        removed=1
+    elif test "$time_ended" -lt "$day_ago"; then
+        echo "kept the box $box: cut off, with all it wrote; the first build after $(date -d "@$((time_ended + 7 * 86400))" '+%Y/%m/%d %H:%M') removes it"
+    fi
+done
+
+# Podman knows a build's containers from its storage alone (--external). 4.9
+# fails that list when a box ends while it is made: they go at the next build.
+build_containers=()
+declare -A time_by_build_container=()
+while read -r id state time_created image_id; do
+    if test "$state" != storage || ! is_image_of_ai_box "$image_id"; then
+        continue
+    fi
+    time_by_build_container[$id]=$time_created
+    if test "$time_created" -lt "$day_ago"; then
+        build_containers+=("$id")
+    fi
+done < <(podman ps --all --external --no-trunc --format '{{.ID}} {{.State}} {{.Created.Unix}} {{.ImageID}}' 2>/dev/null)
+if test "${#build_containers[@]}" -gt 0; then
+    removed_count=$(podman rm -f "${build_containers[@]}" | wc -l) || true
+    echo "removed $removed_count containers that builds stopped half way had left"
+    removed=1
+fi
+
+# Then the images. Each build leaves the previous ai-box untagged, and podman
+# keeps them all; it removes an image's build steps with it when no other image
+# shares them. One a container still uses, a running box or one that was cut
+# off, stays: podman refuses to remove it, and the next build tries again.
+for id in $(podman images --quiet --no-trunc --filter dangling=true); do
+    is_image_of_ai_box "$id" || continue
     short=${id#sha256:}
     short=${short:0:12}
     if rmi_message=$(podman rmi $id 2>&1); then
@@ -412,16 +475,18 @@ for id in $(podman images --quiet --no-trunc --filter dangling=true); do
         # Not with --external, which adds what killed builds left: podman 4.9
         # fails that list when a box ends while it is made, as the box of the
         # last check does right now, and puts builds of other images in it.
-        users=$(podman ps --all --filter ancestor=${id#sha256:} --format '{{.Names}} ({{.Status}})')
-        # No later build removes what a killed one left; the refusal names it.
-        leftover=
-        if [[ "$rmi_message" =~ "used by "([0-9a-f]{12}) ]]; then
+        users=$(podman ps --all --filter ancestor=${id#sha256:} --format '{{.Names}} ({{.Status}})') || true
+        # The refusal names a container, by its whole id.
+        leftover=none
+        if [[ "$rmi_message" =~ "used by "([0-9a-f]{64}) ]]; then
             leftover=${BASH_REMATCH[1]}
         fi
         if test -n "$users"; then
             echo "kept the old image $short: used by ${users//$'\n'/, }; the first build after they are gone removes it"
+        elif test -n "${time_by_build_container[$leftover]+set}"; then
+            echo "kept the old image $short: used by ${leftover:0:12}, of a build that runs now or was stopped half way; the first build after $(date -d "@$((time_by_build_container[$leftover] + 86400))" '+%Y/%m/%d %H:%M') removes both"
         elif podman container exists --external "$leftover" 2>/dev/null; then
-            echo "kept the old image $short: used by $leftover, which a killed build left; if no build runs now, remove it with: podman rm -f $leftover"
+            echo "kept the old image $short: used by ${leftover:0:12}, which podman does not list; if no build runs now, remove it with: podman rm -f ${leftover:0:12}"
         else
             echo "kept the old image $short: used by a container podman does not list; the next build tries again"
         fi
@@ -432,7 +497,7 @@ done
 if test -n "$removed"; then
     freed=$(( $(free_bytes_of_store) - before ))
     test "$freed" -ge 0 2>/dev/null || freed=0
-    echo "old images removed, $(format_bytes $freed) freed"
+    echo "what no box used is removed, $(format_bytes $freed) freed"
 fi
 
 # A running box overlays data/extras as it was when the box started; a folder

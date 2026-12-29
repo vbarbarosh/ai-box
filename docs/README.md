@@ -75,8 +75,8 @@ bin/self-check     # report what is here and what is not; --deep also starts
                    # video card opened where the host has one, and
                    # PROXY=tor's one way out, which needs Tor's network
 bin/build          # build the image (tag: ai-box), fill data/extras, check it
-                   # with self-check --deep; a build that does not finish
-                   # leaves the previous image as it was
+                   # with self-check --deep, remove what no box uses; a build
+                   # that does not finish leaves the previous image as it was
 bin/images         # list the shared image store; add: bin/images mysql:8.0
 bin/images --remove mysql:8.0
                    # ...and take one out again
@@ -787,9 +787,26 @@ among them: under a second for most boxes, half a minute for one that ran
 for days. With `podman run --rm` the terminal stayed open for all of it,
 keys echoed and Ctrl-C lost on a box already gone.
 
-Only a signal `bin/run` cannot catch, a bare SIGKILL above all, leaves the
-box running, and once it ends, in `podman ps -a`; `podman stop` and
-`podman rm` then.
+Two things `bin/run` cannot catch. A bare SIGKILL leaves the box running:
+`podman stop` ends it. A power cut ends every box, and none is removed. Such a
+box stays in `podman ps -a` with all it wrote, until a build removes it.
+
+### What a build removes
+
+A build that has passed its checks removes, of podman's store on the host, what
+no box uses:
+
+- **the previous images**, with their build steps. One a box still uses stays,
+  and the next build tries again;
+- **a box that was not removed**, a week after its end. Until then what its
+  agent wrote in it can be taken out: `podman cp <box>:/home/ubuntu/x .`. A
+  power cut leaves no time of the end, so the week counts from the start;
+- **what a build stopped half way left**, a day after: a container for each of
+  its steps, which hold the images of all of them. Ctrl-C leaves them too.
+
+Your other containers, images and builds stay as they are. The end of the
+build's output names what is removed and what is kept, each box with its folder
+and the day it goes, and the space that came free.
 
 ### Helpers on the `PATH`
 
