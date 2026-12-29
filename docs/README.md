@@ -621,6 +621,7 @@ data/codex/   data/codex.json
 data/images/                       shared image store, for inner docker run
 data/extras/                       browsers, whisper model, Chrome, agent CLIs
 data/refresh                       the ISO week of the last image build
+data/cut-off-boxes                 the boxes a build will remove, and since when it names them
 data/logs/                         each build's output; run.log, every bin/run's podman command;
                                    three months of both are kept
 ```
@@ -798,9 +799,9 @@ no box uses:
 
 - **the previous images**, with their build steps. One a box still uses stays,
   and the next build tries again;
-- **a box that was not removed**, a week after its end. Until then what its
-  agent wrote in it can be taken out: `podman cp <box>:/home/ubuntu/x .`. A
-  power cut leaves no time of the end, so the week counts from the start;
+- **a box that was not removed**, a week after a build first named it. Until
+  then what its agent wrote in it can be taken out:
+  `podman cp <box>:/home/ubuntu/x .`;
 - **what a build stopped half way left**, a day after: a container for each of
   its steps, which hold the images of all of them. Ctrl-C leaves them too.
 

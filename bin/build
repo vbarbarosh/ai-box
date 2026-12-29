@@ -401,10 +401,12 @@ is_image_pending=
 #             of its steps, and all but the first stand on images of ai-box.
 #
 # A build's containers go a day after, for no build takes a day. A box goes a
-# week after: what its agent wrote in it can be taken out until then.
+# week after a build first named it here: what its agent wrote in it can be
+# taken out until then.
 before=$(free_bytes_of_store)
-day_ago=$(($(date +%s) - 86400))
-week_ago=$((day_ago - 6 * 86400))
+now=$(date +%s)
+day_ago=$((now - 86400))
+week_ago=$((now - 7 * 86400))
 removed=
 
 # is_image_of_ai_box <id>: once named ai-box, or a step of a build that came to
@@ -419,9 +421,20 @@ is_image_of_ai_box () {
     return 1
 }
 
+# Since when a box is named is in data/cut-off-boxes, a line for each. Podman's
+# own times do not tell: after a power cut it has none of the box's end, and the
+# start can be weeks before it.
+declare -A time_named_by_box=()
+while read -r id time_named; do
+    if [[ "$time_named" =~ ^[0-9]+$ ]]; then
+        time_named_by_box[$id]=$time_named
+    fi
+done < <(cat data/cut-off-boxes 2>/dev/null)
+
 # A box is told from your other containers by the id file bin/run had podman
-# write. One that a power cut ended has no time of its end: its start counts.
-# In its first day it may be its bin/run's still to remove, and is not named.
+# write. In its first day it may be its bin/run's still to remove, and is not
+# named.
+cut_off_boxes=
 for id in $(podman ps --all --quiet --no-trunc --filter status=exited --filter status=created); do
     # One that is gone since the list was made is passed over.
     line=$(podman container inspect --format '{{.State.FinishedAt.Unix}} {{.Created.Unix}} {{.HostConfig.ContainerIDFile}} {{.Name}}{{range .Mounts}}{{if eq .Destination "/app"}} on {{.Source}}{{end}}{{end}}' "$id" 2>/dev/null) || continue
@@ -433,13 +446,23 @@ for id in $(podman ps --all --quiet --no-trunc --filter status=exited --filter s
     if test "$time_ended" -lt "$time_created"; then
         time_ended=$time_created
     fi
-    if test "$time_ended" -lt "$week_ago" && podman rm -v "$id" >/dev/null; then
-        echo "removed the box $box: cut off a week ago"
-        removed=1
-    elif test "$time_ended" -lt "$day_ago"; then
-        echo "kept the box $box: cut off, with all it wrote; the first build after $(date -d "@$((time_ended + 7 * 86400))" '+%Y/%m/%d %H:%M') removes it"
+    if test "$time_ended" -ge "$day_ago"; then
+        continue
     fi
+    time_named=${time_named_by_box[$id]:-$now}
+    if test "$time_named" -lt "$week_ago" && podman rm -v "$id" >/dev/null; then
+        echo "removed the box $box: cut off, and named here for a week"
+        removed=1
+        continue
+    fi
+    echo "kept the box $box: cut off, with all it wrote; the first build after $(date -d "@$((time_named + 7 * 86400))" '+%Y/%m/%d %H:%M') removes it"
+    cut_off_boxes+="$id $time_named"$'\n'
 done
+if test -z "$cut_off_boxes"; then
+    rm -f data/cut-off-boxes
+elif ! printf %s "$cut_off_boxes" > data/cut-off-boxes; then
+    echo "warning: could not write data/cut-off-boxes: the boxes above stay longer" >&2
+fi
 
 # Podman knows a build's containers from its storage alone (--external). 4.9
 # fails that list when a box ends while it is made: they go at the next build.
