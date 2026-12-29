@@ -15,11 +15,10 @@ box. What gives the box more (`GIT=commit`, `AGENTDIR`, a wider `REPOS`,
 ## What the host needs
 
 No Docker, no root daemon, no `/dev/kvm`. The environment runs under **rootless
-Podman**, so the host needs Podman and the pieces rootless mode depends on:
-
-```bash
-sudo apt install -y podman uidmap passt slirp4netns crun catatonit socat git
-```
+Podman**, so the host needs Podman and the pieces rootless mode depends on.
+`bin/configure` installs them: `podman`, `uidmap`, `passt`, `slirp4netns`,
+`crun`, `catatonit`, `socat`, `git` and `dbus-user-session`, and `nodejs` for
+`bin/usage` on a host that has no node.
 
 Podman has to be **4.3 or newer**: `bin/run` starts the box with
 `--userns=keep-id:uid=1000,gid=1000`. That is Ubuntu 24.04 (podman 4.9);
@@ -36,11 +35,12 @@ Plus, from the kernel and your user account:
 | `/dev/net/tun` (`modprobe tun`) | passed in, for the inner network namespace's uplink |
 | **at least 65536 subuids/subgids** for your user in `/etc/subuid` and `/etc/subgid` | the inner engine carves its own range out of the one the sandbox is given. A short range is the one host-side setting that quietly breaks nesting |
 
-Rather than checking by hand:
+One command sets all of it up:
 
 ```bash
-bin/configure      # installs the packages, loads fuse/tun, grants the subuids
-                   # you lack (a range that is too short it names, for you),
+bin/configure      # installs the packages, loads fuse/tun, starts the bus
+                   # that brings a box its limits, grants the subuids you
+                   # lack (a range that is too short it names, for you),
                    # keeps your git out of a repository a box wrote
 bin/self-check     # or just tell me what is missing, change nothing
 ```
@@ -57,11 +57,8 @@ header, which does not quote its own path. A workspace may have spaces.
 
 If Podman prints `OCI Runtime crun is in use by a container, but is not
 available` on every command, `crun` is missing while existing containers still
-name it. Install it, and they work again; none has to be removed:
-
-```bash
-sudo apt install -y crun
-```
+name it. `bin/configure` installs it, and they work again; none has to be
+removed.
 
 ## Usage
 
@@ -80,6 +77,9 @@ bin/build          # build the image (tag: ai-box), fill data/extras, check it
 bin/images         # list the shared image store; add: bin/images mysql:8.0
 bin/images --remove mysql:8.0
                    # ...and take one out again
+bin/clean          # delete everything that is not committed, data/ and every
+                   # agent's sessions in it too: what is left is a fresh
+                   # clone, for bin/configure and bin/build to set up
 
 bin/run            # open the box on the current directory
 bin/run claude     # ...and go straight into an agent
@@ -672,7 +672,7 @@ wrong, no version is ever deleted.
 
 This is not an app you install once. You pull the repo and rebuild it, often
 more than once a day, so its state belongs beside the tree it was built from:
-one directory holds all of it, `rm -rf data` is the whole reset, and it leaves
+one directory holds all of it, `bin/clean` is the whole reset, and it leaves
 nothing anywhere else on the host. `data/` is gitignored, and `.dockerignore`
 keeps it out of the build context.
 
@@ -691,10 +691,12 @@ other's previous image. Two builds take turns, in one clone or in two. Build
 in the clone you start boxes from. Deleting a clone deletes its state with it
 -- and a fresh clone starts logged out, so keep the clone you use.
 
-The other side of state living in an ignored directory: `git clean -xdf` in
-this repo takes the logins and the image store with it, and `data/extras`,
-which the next `bin/build` downloads again (about 4 GB). `git pull` and a
-rebuild, the daily path, leave `data/` alone.
+The other side of state living in an ignored directory: `bin/clean` takes it
+all, and `git clean -xdf` in this repo all but the image store, where it stops.
+The logins, the images and `data/extras`, about 4 GB, can be had again; the
+agents' sessions and memory cannot. While a box is open `bin/clean` refuses,
+for the box's agent works in there. `git pull` and a rebuild, the daily path,
+leave `data/` alone.
 
 ### Browsers, model and agent CLIs
 

@@ -22,6 +22,10 @@ way beside it.
   these steps reads fails the run.
 - The acceptance test is `bin/build` on a real host, whose last step is
   `bin/self-check --deep`; the image is too big for CI.
+- `bin/clean` is the rulebook's (PROJ-32) with guards of its own, each with its
+  reason beside it: a newer copy keeps them. It is tried in a throwaway clone,
+  never in a checkout in use: it deletes `data/`, and with it every agent's
+  sessions, memory and sign-ins.
 
 ## A box opens in under a second
 

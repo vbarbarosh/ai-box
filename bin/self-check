@@ -162,7 +162,7 @@ fi
 if command -v node >/dev/null 2>&1; then
     ok_report "node" "$(node --version 2>/dev/null | head -1 | cut -c1-20): bin/usage"
 else
-    missing_report optional "node" "apt: nodejs  (only bin/usage needs it)"
+    missing_report optional "node" "bin/configure  (apt: nodejs; only bin/usage needs it)"
 fi
 
 if command -v pasta >/dev/null 2>&1; then
@@ -178,13 +178,13 @@ echo "kernel"
 if test -c /dev/fuse; then
     ok_report "/dev/fuse" "inner overlay driver"
 else
-    missing_report required "/dev/fuse" "modprobe fuse"
+    missing_report required "/dev/fuse" "bin/configure  (modprobe fuse)"
 fi
 
 if test -c /dev/net/tun; then
     ok_report "/dev/net/tun" "inner network uplink"
 else
-    missing_report required "/dev/net/tun" "modprobe tun"
+    missing_report required "/dev/net/tun" "bin/configure  (modprobe tun)"
 fi
 
 # GPU=1 gives a box the host's video card, by the render nodes that open for
@@ -268,7 +268,7 @@ if [[ " $controllers " == *" memory "* ]] && test -S "$session_bus"; then
 fi
 slice_memory=$(cat "$session_cgroup/aibox.slice/memory.max" 2>/dev/null || true)
 if test -z "$is_slice_usable"; then
-    missing_report optional "all boxes together" "no memory limit; needs the memory controller and $session_bus (apt: dbus-user-session)"
+    missing_report optional "all boxes together" "no memory limit; needs the memory controller and $session_bus: bin/configure  (apt: dbus-user-session)"
 elif test -z "$slice_memory" || test "$slice_memory" = max; then
     missing_report optional "all boxes together" "no memory limit yet; the first bin/run sets it"
 else
