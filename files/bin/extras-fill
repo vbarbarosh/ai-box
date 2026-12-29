@@ -94,6 +94,40 @@ current_set () {
     mv -T $root/$1/.current.tmp $root/$1/current
 }
 
+# entries_trim <entry>...: these are current until now, and what has not been
+# current for KEEP_DAYS is removed. .wanted has when each entry was last
+# current, in seconds: "<epoch> <path>" a line. An entry found on disk and not
+# listed yet is listed as of now, so it is removed only after KEEP_DAYS like any
+# other.
+entries_trim () {
+    local now
+    local cutoff
+    local path
+    now=`date +%s`
+    cutoff=$(( now - keep_days * 86400 ))
+    touch $root/.wanted
+    {
+        printf "$now %s\n" "$@"
+        cat $root/.wanted
+    } | sort -k2,2 -k1,1nr | awk '!seen[$2]++' > $root/.wanted.tmp
+    for path in $root/ms-playwright/* $root/ms-playwright/ubuntu*/* $root/cypress/[0-9]* $root/chrome/[0-9]* $root/npm/[0-9]*; do
+        test -e $path || continue
+        awk -v path=${path#$root/} '$2 == path { found=1 } END { exit !found }' $root/.wanted.tmp \
+            || echo "$now ${path#$root/}" >> $root/.wanted.tmp
+    done
+    mv $root/.wanted.tmp $root/.wanted
+
+    awk -v cutoff=$cutoff '$1 < cutoff { print $2 }' $root/.wanted | while read -r path; do
+        # A line with a stamp and no path would name the folder itself.
+        test -n "$path" || continue
+        test -e $root/$path || continue
+        echo "$scriptname: removing $path, not current for $keep_days days"
+        rm -rf "${root:?}/$path"
+    done
+    awk -v cutoff=$cutoff '$1 >= cutoff' $root/.wanted > $root/.wanted.tmp
+    mv $root/.wanted.tmp $root/.wanted
+}
+
 # Claude Code, Codex, the Claude Agent SDK and pi first: bin/run starts a box
 # as soon as they are here, so a browser that fails below never takes the
 # agents with it. Installed together under one name, so what a box starts with
@@ -176,14 +210,18 @@ fi
 # A repeat build has nothing to add: the same image (IMAGE_ID, from bin/build),
 # the same agents, the same Chrome. The probes below would only repeat the last
 # fill's, half a minute each build, so check that its entries are still there.
+# Old versions go all the same: their days end between two fills as well.
 stamp="image=${IMAGE_ID:-} npm=$npm_name chrome=$chrome_version"
 if test -n "${IMAGE_ID:-}" && test "$(head -1 $root/.filled 2>/dev/null)" = "$stamp"; then
-    filled=1
+    filled=()
+    is_complete=1
     while read -r path; do
-        test -e "$root/$path" || filled=
+        filled+=($path)
+        test -e "$root/$path" || is_complete=
     done < <(tail -n +2 $root/.filled)
-    if test -n "$filled"; then
+    if test -n "$is_complete"; then
         echo "$scriptname: nothing new since the last fill; probes skipped"
+        entries_trim "${filled[@]}"
         cat $root/versions
         EXIT_MESSAGE="${GREEN}extras-fill succeeded${RESET}"
         exit 0
@@ -285,35 +323,10 @@ fi
 } > $root/.filled.tmp
 mv $root/.filled.tmp $root/.filled
 
-# When each entry was last wanted, in seconds: "<epoch> <path>" a line. What
-# the last fill wanted counts as wanted until now: nothing changes between two
-# fills, however far apart, so an entry this fill replaces stopped being
-# current only now, and its KEEP_DAYS start here. An entry found on disk and
-# not listed yet is listed as of now, so it is removed only after KEEP_DAYS
-# like any other.
-now=`date +%s`
-touch $root/.wanted
-{
-    printf "$now %s\n" "${wanted[@]}" "${wanted_previous[@]}"
-    cat $root/.wanted
-} | sort -k2,2 -k1,1nr | awk '!seen[$2]++' > $root/.wanted.tmp
-for path in $root/ms-playwright/* $root/ms-playwright/ubuntu*/* $root/cypress/[0-9]* $root/chrome/[0-9]* $root/npm/[0-9]*; do
-    test -e $path || continue
-    awk -v path=${path#$root/} '$2 == path { found=1 } END { exit !found }' $root/.wanted.tmp \
-        || echo "$now ${path#$root/}" >> $root/.wanted.tmp
-done
-mv $root/.wanted.tmp $root/.wanted
-
-cutoff=$(( now - keep_days * 86400 ))
-awk -v cutoff=$cutoff '$1 < cutoff { print $2 }' $root/.wanted | while read -r path; do
-    # A line with a stamp and no path would name the folder itself.
-    test -n "$path" || continue
-    test -e $root/$path || continue
-    echo "$scriptname: removing $path, not current for $keep_days days"
-    rm -rf "${root:?}/$path"
-done
-awk -v cutoff=$cutoff '$1 >= cutoff' $root/.wanted > $root/.wanted.tmp
-mv $root/.wanted.tmp $root/.wanted
+# What the last fill wanted counts as wanted until now: nothing changes between
+# two fills, however far apart, so an entry this fill replaces stopped being
+# current only now, and its KEEP_DAYS start here.
+entries_trim "${wanted[@]}" "${wanted_previous[@]}"
 
 echo
 cat $root/versions

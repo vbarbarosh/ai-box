@@ -721,8 +721,8 @@ data/extras/
   Its file search takes the image's `rg` and `fdfind` (Ubuntu's fd-find),
   so it downloads neither into it.
 - **Old versions** stay three days after they stop being current, for boxes
-  started before the fill, then the next fill removes them. `KEEP_DAYS=7
-  bin/build` keeps them seven.
+  started before the fill, then the next build removes them, one with nothing
+  new to fill too. `KEEP_DAYS=7 bin/build` keeps them seven.
 
 The design and its reasons: [notes/extras.md](../notes/extras.md).
 
