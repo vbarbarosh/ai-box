@@ -95,6 +95,10 @@ AGENTDIR=~/agents/<id> READWRITE='/agentdir/documents' bin/run claude
                    # ...the same folder read only, but for its documents/
 AGENTS=~/agents bin/run claude
                    # ...with every agent's folder at /agents, read only
+AGENTDIR=~/agents/<id> AGENTS=~/agents/<other> \
+READWRITE='/agentdir/sending /agentdir/data=/agents/data' bin/run claude
+                   # ...with the other agent's data/ at /agentdir/data,
+                   # writable, in place of its own
 REPOS=~/w bin/run claude
                    # ...with ~/w at /repos instead of ~/repos; REPOS= for none
 REPOS_PICK='rules infra' bin/run claude
@@ -149,7 +153,8 @@ reason, when the path is not a folder, is `/`, or holds your home directory.
 So is a default `~/repos` or `~/sockets` that is a link to such a folder.
 The workspace and `AGENTDIR`, the two writable ones, are refused when they
 hold the folder of the run itself (`ai-box.*` under `$XDG_RUNTIME_DIR`, or
-under `/tmp` without it): the host runs the relay scripts kept there.
+under `/tmp` without it): the host runs the relay scripts kept there. So is a
+folder of `AGENTS` that `READWRITE` puts under `/agentdir`.
 `GIT=rw` and the old `AI_BOX_*` names are refused too, each with the name to
 use in its place.
 
@@ -242,7 +247,7 @@ See [the official Codex login reference](https://learn.chatgpt.com/docs/develope
 | `$AGENTDIR` → `/agentdir` | rw | an agent's folder of Visual Agency, when `AGENTDIR` is set |
 | `$AGENTS` → `/agents` | ro | the app's folder of agents, each by its id, when `AGENTS` is set: one agent reads the others' conversations, plans and documents and changes none. Its own folder in it stays read-write at `/agentdir` and is read-only at `/agents/<id>` |
 | `$READONLY` | ro | space-separated paths in the box, each a folder under `/agentdir` or `/app`, mounted again read-only after the other bind mounts |
-| `$READWRITE` | rw | space-separated paths in the box, each a folder under `/agentdir`: with it `/agentdir` is mounted read-only, and only these folders of it read-write |
+| `$READWRITE` | rw | space-separated paths in the box, each a folder under `/agentdir`: with it `/agentdir` is mounted read-only, and only these folders of it read-write. `/agentdir/data=/agents/data` puts that folder of `AGENTS` there in place of its own |
 | `data/claude{,.json}` → `~/.claude{,.json}` | rw | so the agent keeps its login and history; one folder for every box, whatever its project |
 | `data/codex{,.json}` → `~/.codex{,.json}` | rw | same |
 | `data/images` → `/var/lib/shared` | rw | the shared image store, when it exists |
@@ -291,14 +296,37 @@ own, so a file cannot be renamed from one of them into another, only copied:
 make it in the folder where it is to appear. Unset or empty, `/agentdir` is
 read-write as a whole.
 
+`READWRITE='/agentdir/sending /agentdir/data=/agents/data' bin/run` lets an
+agent work in another one's files while that one runs: `/agentdir/data` is then
+the `data/` of `AGENTS`, read-write, and a script there that names itself by its
+whole path runs in both boxes. `/agents` stays read-only. The agent's own
+`data/` is out of sight, but has to exist, since the mount stands on it: leave
+it in place on the host while the box runs. What cannot be mounted so stops the
+start with an error, and is never skipped: a folder missing on either side, no
+`AGENTS`, one that is the agent's own, a place named twice, a folder hidden or
+read-only in this box. `READONLY='/agentdir/data/x'` protects what stands there
+now, the other agent's `x`.
+
+Name only what no box running at the time can replace: a folder right under the
+agent's own or the other one's, with every box on either started with
+`READWRITE`, so that its `/agentdir` is read-only. A box that can replace one
+could put a link in its place just as this box starts, and bring in another
+folder of the host.
+
+Of the repositories in such a folder only the workspace's own has its `.git`
+read-only. Another one is writable, even when the other agent's box has it
+read-only, and your next `git` beside it runs what it names.
+`READONLY='/agentdir/documents/.git'` protects one, where that is a folder.
+
 A folder of the host may stand in the box twice: the workspace inside
 `REPOS`, `AGENTDIR` or `AGENTS` (an agent that works in its own
 `documents/`), holding them (the app's own repository), or being one of them.
 It is protected at both paths: the workspace's read-only `.git` has the same
 mount under `/agentdir`, and every hidden file, the workspace's and those of
 `/repos`, is hidden again wherever `/repos`, `/agentdir` and `/agents` show
-it. `READONLY` is not followed this way: it protects the paths it names, so
-name both.
+it. So it is in a folder of `AGENTS` that `READWRITE` puts under `/agentdir`.
+`READONLY` is not followed this way: it protects the paths it names, so name
+both.
 
 A disk or a share that the host has mounted somewhere below a folder comes
 into the box with it. It is searched for `.env` as the folder is, and is

@@ -768,6 +768,55 @@ EOF
         wait "$readonly_writer" 2>/dev/null || true
         readonly_writer=
 
+        # A folder of another agent in the place of the agent's own, as a
+        # second agent beside the first has it, both in one workspace: it
+        # writes there and nowhere else of the first one's, and what is hidden
+        # stays hidden. One that is not there stops the start: the agent
+        # would work in its own and take it for the other's.
+        shared_dir=$deep_dir/shared
+        mkdir -p "$shared_dir/first/documents" "$shared_dir/second/documents"
+        echo first > "$shared_dir/first/documents/whose"
+        echo secret > "$shared_dir/first/documents/.env"
+        shared_fault=
+        if (cd "$shared_dir/first/documents" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY \
+            REPOS_PICK= SOCKETS= AGENTS="$shared_dir/first" AGENTDIR="$shared_dir/second" \
+            READWRITE='/agentdir/documents=/agents/not-there' \
+            timeout 15 "$scriptdir/run" true >/dev/null 2>&1 </dev/null); then
+            shared_fault="a folder of AGENTS that is not there was not refused"
+        elif ! shared_line=$(cd "$shared_dir/first/documents" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY \
+            REPOS_PICK= SOCKETS= AGENTS="$shared_dir/first" AGENTDIR="$shared_dir/second" \
+            READWRITE='/agentdir/documents=/agents/documents' \
+            timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
+echo "failed: /agentdir/documents is not the other agent's"
+test "$(cat /agentdir/documents/whose)" = first
+echo "failed: not writable: /agentdir/documents"
+echo second > /agentdir/documents/written
+for path in /agentdir/blocked /agents/blocked /agents/documents/blocked /agentdir/documents/.git/blocked; do
+    echo "failed: writable: $path"
+    if (echo box > "$path") 2>/dev/null; then
+        exit 1
+    fi
+done
+for path in /app/.env /agentdir/documents/.env /agents/documents/.env; do
+    echo "failed: in sight: $path"
+    test ! -s "$path"
+done
+echo shared-ok
+EOF
+        ) || test "$(echo "$shared_line" | tr -d '\r' | tail -1)" != shared-ok; then
+            shared_fault=$(echo "$shared_line" | tr -d '\r' | tail -1)
+            shared_fault=${shared_fault:-the box ended without a word}
+        elif test "$(cat "$shared_dir/first/documents/written" 2>/dev/null)" != second; then
+            shared_fault="what the box wrote is not in the other agent's folder"
+        elif test -n "$(ls -A "$shared_dir/second/documents")"; then
+            shared_fault="the agent's own folder was written to"
+        fi
+        if test -z "$shared_fault"; then
+            ok_report "another's folder" "writable in place of the agent's own, .env hidden there too"
+        else
+            missing_report required "another's folder" "$shared_fault"
+        fi
+
         # The boundary, tried from inside a box as an agent would: what the
         # docs promise to keep from it. A scratch repository with a secret at
         # the top, one in a subfolder and one in a folder named in MASK, and
