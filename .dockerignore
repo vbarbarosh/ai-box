@@ -5,3 +5,4 @@
 !.dockerignore
 !files/
 files/bin.host/
+files/bin.podman/

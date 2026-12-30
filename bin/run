@@ -1811,6 +1811,22 @@ EOF
     )
 fi
 
+# The box's network is one program on the host, pasta or slirp4netns, and each
+# conversation of the box holds a UDP port of the host through it, for up to 4
+# minutes after its last packet. With no limit one box can take all of them,
+# 28,232 as Linux has it, and then no program of the host looks up a name. So
+# podman finds the two in files/bin.podman first, where each gets a limit of
+# open files; at its limit a box waits for its own older conversations to end.
+#
+# By PATH, where podman looks for both: its option --network-cmd-path knows
+# slirp4netns alone, and podman 6 no longer has it. Not with PROXY: that box has
+# no way out of its own, and the program behind the gateway's network may carry
+# your other containers' too.
+podman_path=$PATH
+if test -z "$gateway"; then
+    podman_path=${scriptdir%/*}/files/bin.podman:$PATH
+fi
+
 # What each of the flags below is for:
 #
 #   --userns=keep-id:uid=1000,gid=1000 + --user 0
@@ -1955,7 +1971,7 @@ box_stop () {
     fi
 }
 trap box_stop HUP INT TERM
-"${box[@]}" <&0 &
+PATH=$podman_path "${box[@]}" <&0 &
 box_pid=$!
 
 # What is protected stays protected when you replace it. A mask, the read-only

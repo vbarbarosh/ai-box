@@ -1,0 +1,18 @@
+#!/bin/bash
+
+# http://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin
+# http://redsymbol.net/articles/unofficial-bash-strict-mode
+set -o nounset -o errexit -o pipefail
+
+# slirp4netns for one box, with a limit of open files: at most this many of the
+# host's ports (bin/run says why). It gives a port back 10 s after an answered
+# name lookup, 4 minutes after anything else: a box can still look up 400 names
+# a second for as long as it likes.
+#
+# Podman runs this twice in each start of a box, and a start has a hard limit of
+# a second: so nothing here but bash itself, not even the template's lines that
+# ask for the script's own name. A host whose own limit is lower keeps it.
+# bin/run has put this folder first in PATH; without it comes the real program.
+ulimit -n 4096 2>/dev/null || true
+PATH=${PATH#*:}
+exec slirp4netns "$@"

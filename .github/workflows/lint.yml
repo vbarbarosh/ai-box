@@ -24,7 +24,7 @@ jobs:
       # none of them, without a word.
       - name: every script starts in a way a step below reads
         run: |
-          unread=$(for script in $(git ls-files bin files/bin files/bin.host files/bin.ai files/docker-entrypoint); do
+          unread=$(for script in $(git ls-files bin files/bin files/bin.host files/bin.podman files/bin.ai files/docker-entrypoint); do
             case "$(head -n 1 "$script")" in
               '#!/bin/bash'|'#!/usr/bin/env node'|'#!/usr/bin/env python3') ;;
               *) echo "$script" ;;
@@ -37,14 +37,14 @@ jobs:
       # unknown shebang outright.
       - name: bash -n
         run: |
-          for script in $(grep -l '^#!/bin/bash' bin/* files/docker-entrypoint files/bin/* files/bin.host/* files/bin.ai/*); do
+          for script in $(grep -l '^#!/bin/bash' bin/* files/docker-entrypoint files/bin/* files/bin.host/* files/bin.podman/* files/bin.ai/*); do
             bash -n "$script"
           done
 
       - name: shellcheck
         run: |
           sudo apt-get install -y --no-install-recommends shellcheck
-          shellcheck -S warning $(grep -l '^#!/bin/bash' bin/* files/docker-entrypoint files/bin/* files/bin.host/* files/bin.ai/*)
+          shellcheck -S warning $(grep -l '^#!/bin/bash' bin/* files/docker-entrypoint files/bin/* files/bin.host/* files/bin.podman/* files/bin.ai/*)
 
       # bin/run writes the relay scripts that run on the host, and
       # bin/self-check the ones it feeds to a box: text inside a heredoc,
@@ -85,7 +85,7 @@ jobs:
 
       - name: executable bits
         run: |
-          not_executable=$(git ls-files -s bin files/bin files/bin.host files/bin.ai files/docker-entrypoint | awk '$1 != "100755" { print $4 }')
+          not_executable=$(git ls-files -s bin files/bin files/bin.host files/bin.podman files/bin.ai files/docker-entrypoint | awk '$1 != "100755" { print $4 }')
           test -z "$not_executable" || { echo "not executable in git: $not_executable"; exit 1; }
 
       - uses: actions/setup-node@v7

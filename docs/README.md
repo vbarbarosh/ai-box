@@ -797,6 +797,26 @@ systemctl --user set-property aibox.slice MemoryMax=50G
 A box given more than that by `MEMORY`, or `MEMORY=0`, stands outside the
 slice: it has what you named, and the others keep their limit.
 
+A box also has a limit on the host's UDP ports. One program on the host
+carries its network, `pasta` with podman 5 and `slirp4netns` with podman 4,
+and holds a port there for each conversation of the box, a name lookup too,
+until it has been silent for a while. With no limit one box can take all
+28,232, and then no program on the host or in another box can look up a name.
+So podman starts the two by way of `files/bin.podman/`, with a limit of open
+files:
+
+| | open files at most | a silent port comes back after | lookups a second, for hours |
+|---|---|---|---|
+| `slirp4netns` | 4096 | 10 s after an answered lookup, 4 minutes otherwise | 400 |
+| `pasta` | 16384 | 3 minutes | 90 |
+
+A TCP connection takes one of them as well, two with `pasta`. A box at its
+limit opens nothing new and looks up no name until older conversations of its
+own end; the host and the other boxes keep their ports. Several at their limit
+at once could still take them all: seven boxes, or two with `pasta`. With
+`PROXY` a box has no way out of its own, and the gateway has no such limit.
+`bin/self-check --deep` reads the limit of a box that runs.
+
 `bin/run` also puts a real init at PID 1 (`--init`, Podman's own
 `catatonit`) whenever the host has it, so orphaned processes are reaped and
 `podman stop` ends the box at once.

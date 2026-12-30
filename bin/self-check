@@ -1025,8 +1025,10 @@ EOF
         readonly_writer=
 
         # The box ends with bin/run: SIGTERM to the one ends the other. While it
-        # runs, its place on the host is read: outside aibox.slice, the limit of
-        # all boxes together would not count it.
+        # runs, two things are read on the host: its place, for outside
+        # aibox.slice the limit of all boxes together would not count it; and
+        # how many files the program that carries its network may open, each one
+        # of the host's ports: with no limit there one box can take them all.
         sleep_seconds=$((80000 + $$ % 6000))
         ( cd "$boundary_dir/plain" && exec env -u PROXY -u TOR -u FRESH -u READONLY -u AGENTDIR -u GIT -u MASK \
             -u MEMORY -u DBUS_SESSION_BUS_ADDRESS \
@@ -1034,11 +1036,16 @@ EOF
         boundary_run=$!
         is_box_seen=
         box_cgroup=
+        box_netns=
+        box_ports=
         for attempt in $(seq 60); do
             box_id=$(podman ps --no-trunc --format '{{.ID}} {{.Command}}' 2>/dev/null | awk -v command="sleep $sleep_seconds" 'index($0, command) { print $1 }' || true)
             if test -n "$box_id"; then
                 is_box_seen=1
-                box_cgroup=$(podman inspect --format '{{.State.CgroupPath}}' "$box_id" 2>/dev/null || true)
+                IFS='|' read -r box_cgroup box_netns < <(podman inspect --format '{{.State.CgroupPath}}|{{.NetworkSettings.SandboxKey}}' "$box_id" 2>/dev/null) || true
+                if test -n "$box_netns"; then
+                    box_ports=$(pgrep -f -- "$box_netns" | sed 's,.*,/proc/&/limits,' | xargs -r awk '/^Max open files/ { print $5; exit }' 2>/dev/null || true)
+                fi
                 break
             fi
             sleep 0.5
@@ -1058,6 +1065,15 @@ EOF
             ok_report "the box ends with bin/run" "SIGTERM to bin/run stopped it"
         else
             missing_report required "the box ends with bin/run" "seen: ${is_box_seen:-no}, gone: ${is_box_gone:-no}"
+        fi
+        read -r port_first port_last < /proc/sys/net/ipv4/ip_local_port_range
+        host_ports=$((port_last - port_first + 1))
+        if test -z "$box_ports"; then
+            missing_report optional "the host's ports" "neither pasta nor slirp4netns was seen to carry the box's network"
+        elif test "$box_ports" -lt "$host_ports"; then
+            ok_report "the host's ports" "a box holds at most $box_ports of the $host_ports"
+        else
+            missing_report required "the host's ports" "one box can take all $host_ports: its network may open $box_ports files; podman did not find files/bin.podman"
         fi
         if test -n "$is_slice_usable"; then
             case "$box_cgroup:$slice_memory" in

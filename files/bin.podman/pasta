@@ -1,0 +1,19 @@
+#!/bin/bash
+
+# http://www.gnu.org/software/bash/manual/bash.html#The-Set-Builtin
+# http://redsymbol.net/articles/unofficial-bash-strict-mode
+set -o nounset -o errexit -o pipefail
+
+# pasta for one box, with a limit of open files: at most this many of the host's
+# ports (bin/run says why). It gives a port back 3 minutes after its last
+# packet, a name lookup's too: four times the limit of slirp4netns beside it
+# lets a box look up 90 names a second for as long as it likes, and still leaves
+# 11,000 ports to the host.
+#
+# This runs in each start of a box, and a start has a hard limit of a second: so
+# nothing here but bash itself, not even the template's lines that ask for the
+# script's own name. A host whose own limit is lower keeps it. bin/run has put
+# this folder first in PATH; without it comes the real program.
+ulimit -n 16384 2>/dev/null || true
+PATH=${PATH#*:}
+exec pasta "$@"
