@@ -77,9 +77,11 @@ bin/build          # build the image (tag: ai-box), fill data/extras, check it
 bin/images         # list the shared image store; add: bin/images mysql:8.0
 bin/images --remove mysql:8.0
                    # ...and take one out again
-bin/clean          # delete everything that is not committed, data/ and every
-                   # agent's sessions in it too: what is left is a fresh
-                   # clone, for bin/configure and bin/build to set up
+bin/clean          # delete the image and all that is not committed, but data/:
+                   # what is left is a fresh clone, and data/ as it was, for
+                   # bin/configure and bin/build to set up
+bin/clean --remove-data
+                   # ...with data/ gone too, and every agent's sessions in it
 
 bin/run            # open the box on the current directory
 bin/run claude     # ...and go straight into an agent
@@ -672,9 +674,9 @@ wrong, no version is ever deleted.
 
 This is not an app you install once. You pull the repo and rebuild it, often
 more than once a day, so its state belongs beside the tree it was built from:
-one directory holds all of it, `bin/clean` is the whole reset, and it leaves
-nothing anywhere else on the host. `data/` is gitignored, and `.dockerignore`
-keeps it out of the build context.
+one directory holds all of it, and `bin/clean --remove-data` is the whole
+reset. `data/` is gitignored, and `.dockerignore` keeps it out of the build
+context.
 
 One box sees all of it: a box started on the ai-box checkout itself has
 `data/` at `/app/data`, read-write, as part of its workspace: the logins,
@@ -691,12 +693,18 @@ other's previous image. Two builds take turns, in one clone or in two. Build
 in the clone you start boxes from. Deleting a clone deletes its state with it
 -- and a fresh clone starts logged out, so keep the clone you use.
 
-The other side of state living in an ignored directory: `bin/clean` takes it
-all, and `git clean -xdf` in this repo all but the image store, where it stops.
-The logins, the images and `data/extras`, about 4 GB, can be had again; the
-agents' sessions and memory cannot. While a box is open `bin/clean` refuses,
-for the box's agent works in there. `git pull` and a rebuild, the daily path,
-leave `data/` alone.
+The other side of state living in an ignored directory: `git clean -xdf` in
+this repo takes it, but for the image store, where it stops, and `bin/clean
+--remove-data` takes all of it. The logins, the images and `data/extras`, about
+4 GB, can be had again; the agents' sessions and memory cannot. `bin/clean`
+alone leaves `data/` as it is, and so do `git pull` and a rebuild, the daily
+path.
+
+Either way `bin/clean` removes the image `ai-box`, and deletes nothing while a
+box is there, of this clone or another, open or cut off: an agent works in it,
+or left its work in it. It names each with its folder. `podman stop` ends one
+that runs; `podman rm` deletes one that was cut off, once its work is taken
+out ([What a build removes](#what-a-build-removes)).
 
 ### Browsers, model and agent CLIs
 

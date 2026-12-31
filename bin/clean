@@ -10,21 +10,20 @@ scriptname=`basename $script`
 
 RED="\e[31m" GREEN="\e[32m" RESET="\e[0m"
 
-# Deletes everything that is not committed, data/ with it: every agent's
-# sessions, memory and sign-ins, the image store, the extras, the logs. Nobody
-# can make the sessions and the memory again.
-#
-#   bin/clean                     delete it all; what is left is a fresh clone
-#   git status --short --ignored  what it would delete
-
 usage_print () {
-    echo "usage: $scriptname    delete everything that is not committed, data/ and every"
-    echo "                agent's sessions in it too; what is left is a fresh clone"
-    echo "See first what would go: git status --short --ignored"
+    echo "usage: $scriptname                  deletes all that is not committed, but data/;"
+    echo "                              the image ai-box goes too"
+    echo "       $scriptname --remove-data    deletes data/ too, and every agent's sessions,"
+    echo "                              memory and sign-ins with it"
+    echo "see first what would go, data/ aside: git status --short --ignored"
 }
 
-# Every script here answers --help, so this one takes no argument for a yes.
-if [ $# -gt 0 ]; then
+# data/ stays, unless it is asked to go too. Anything else, a typo or a
+# folder's name, must not pass for a yes.
+stays=data
+if [ "$*" = --remove-data ]; then
+    stays=.git
+elif [ $# -gt 0 ]; then
     case "$1" in
         -h|--help) usage_print; exit 0 ;;
         *) usage_print >&2; exit 1 ;;
@@ -42,8 +41,15 @@ cd $scriptdir/..
 function part_print
 {
     local line now
+    local last_state_regex=$'\r([^\r]+\r*)$'
     while IFS= read -r line || [ -n "$line" ]; do
         now=$SECONDS
+
+        # A progress bar goes back (\r) and draws over its line, and over the
+        # time too: only what the line showed last is printed.
+        if [[ $line =~ $last_state_regex ]]; then
+            line=${BASH_REMATCH[1]}
+        fi
         printf '[%02d:%02d %s] %s\n' $((now / 60)) $((now % 60)) "$1" "$line"
     done
     now=$SECONDS
@@ -59,32 +65,49 @@ if [ ! -e .git ]; then
     exit 1
 fi
 
-# Without podman there is no box and no image store, and git does it all.
-as_podman=()
+# The image is made again, as node_modules/ is; what an agent wrote in a box is
+# not. So any box stops this before anything goes: one of another clone, one on
+# an image before this one, one that was cut off. bin/run had podman write its
+# id to a file of the run's own, which tells a box from your other containers.
 if command -v podman >/dev/null; then
-    # An open box runs its programs from data/ and writes its agent's session
-    # there as it goes: the agent would lose both at work, and what is left
-    # would be no fresh clone. Not every box shows data/ among its mounts; the
-    # command each was started with names it.
-    commands=$(podman ps --quiet | xargs -r podman inspect --format '{{.Name}} {{.Config.CreateCommand}}')
-    boxes=$(grep -F "$PWD/data/" <<<"$commands" | cut -d ' ' -f 1 | paste -sd ' ') || true
-    if [ -n "$boxes" ]; then
-        echo "$PWD/data: open boxes work in it, end them first: $boxes" >&2
-        exit 1
-    fi
+    {
+        boxes=$(podman ps --all --quiet | xargs -r podman container inspect --format \
+            '{{.HostConfig.ContainerIDFile}} {{.Name}} ({{.State.Status}}){{range .Mounts}}{{if eq .Destination "/app"}} on {{.Source}}{{end}}{{end}}' \
+            | sed -n 's|^[^ ]*/ai-box\.[^/ ]*/cid |    |p')
+        if [ -n "$boxes" ]; then
+            echo "nothing is deleted: agents work in these boxes, or left their work in them"
+            echo "$boxes"
+            echo "end them first: podman stop ends one that runs, podman rm deletes one that was"
+            echo "cut off, with all its agent wrote in it"
+            exit 1
+        fi
 
-    # The folders of data/images belong to other ids or let nobody write. git
-    # can delete them only where podman itself does: in the user namespace
-    # that owns them all.
+        # Not by force: a box opened since then makes podman refuse.
+        if podman image exists ai-box; then
+            podman rmi ai-box
+        fi
+    } 2>&1 | part_print podman
+fi
+
+# The folders of data/images belong to other ids or let nobody write: only
+# podman's user namespace, which owns them all, can delete them.
+as_podman=()
+if [ "$stays" != data ] && command -v podman >/dev/null; then
     as_podman=(podman unshare)
 fi
 
-# Everything that is not committed goes for good, data/ and edits included:
-# what is left is a fresh clone of this commit. Before the first commit there
-# is no HEAD, and nothing goes.
+# As if data/ were put aside, the repository cloned again and data/ put back.
 {
-    git reset --hard HEAD
-    "${as_podman[@]}" git clean -ffdx
+    # With no commit yet it fails here, and nothing is deleted. The index is
+    # read anew, so that a file hidden from git is written back too.
+    git reset -q HEAD
+    git read-tree HEAD
+
+    # What is not yours to delete is named, and this fails at the end.
+    "${as_podman[@]}" find . -mindepth 1 -maxdepth 1 ! -name .git ! -name "$stays" \
+        -exec rm -rf --one-file-system {} + || code=$?
+    git checkout -- . ":!$stays"
+    exit ${code:-0}
 } 2>&1 | part_print git
 
 EXIT_MESSAGE="${GREEN}bin/clean succeeded${RESET}"

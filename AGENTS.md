@@ -24,8 +24,9 @@ way beside it.
   `bin/self-check --deep`; the image is too big for CI.
 - `bin/clean` is the rulebook's (PROJ-32) with guards of its own, each with its
   reason beside it: a newer copy keeps them. It is tried in a throwaway clone,
-  never in a checkout in use: it deletes `data/`, and with it every agent's
-  sessions, memory and sign-ins.
+  never in a checkout in use: it deletes all that is not committed, an agent's
+  work too, and with `--remove-data` also `data/`, every agent's sessions,
+  memory and sign-ins.
 
 ## A box opens in under a second
 
