@@ -449,10 +449,12 @@ if test -n "$workspace"; then
     fi
 fi
 
-# Secrets never enter the box: every .env and .env.* in the workspace, at any
-# depth, is replaced with /dev/null -- the same set .gitignore keeps out of
-# git. The committed templates (.env.example and friends) hold no secrets and
-# stay visible, or git inside the box would report them as emptied. The search
+# Secrets never enter the box: every .env, .env.* and data/env in the workspace,
+# at any depth, is replaced with /dev/null -- the same set .gitignore keeps out
+# of git. data/env goes by its own name, for a .env that is a link to it may be
+# missing, or lead by a whole path to a place that the box does not have. The
+# committed templates (.env.example and friends) hold no secrets and stay
+# visible, or git inside the box would report them as emptied. The search
 # does not enter node_modules, vendor or .git: other people's code and git's
 # own files, and the bulk of a tree; it costs under a tenth of a second on
 # 39,000 files. The folder it starts in is searched whatever its name is
@@ -464,14 +466,15 @@ fi
 # A name it cannot hide is said, never skipped in silence: the box would start
 # with the file in plain sight. Not an error: one MASK may serve many projects.
 
-# env_files_print <folder>... [-maxdepth <n>]: the .env and .env.* files under
-# them, each ended by a NUL, the templates left out. A file here is whatever is
-# no folder: a password manager puts a named pipe there and answers who reads.
+# env_files_print <folder>... [-maxdepth <n>]: the .env, .env.* and data/env
+# files under them, each ended by a NUL, the templates left out. A file here is
+# whatever is no folder: a password manager puts a named pipe there and answers
+# who reads.
 # Every start waits for it, so names are compared as bytes (LC_ALL=C), and only
 # a folder's with the three that are not entered: it takes half the time.
 env_files_print () {
     LC_ALL=C find "$@" -mindepth 1 -type d \( -name node_modules -o -name vendor -o -name .git \) -prune \
-        -o \( -name .env -o -name '.env.*' \) \
+        -o \( -name .env -o -name '.env.*' -o -name env -path '*/data/env' \) \
         ! -name '*.example' ! -name '*.sample' ! -name '*.template' ! -name '*.dist' \
         ! -type d -print0 2>/dev/null || true
 }
@@ -936,8 +939,8 @@ else
     done
 fi
 
-# Read-only is not hidden: /repos keeps every .env and .env.* out as the
-# workspace does, at any depth. What MASK hides at /app is hidden here as
+# Read-only is not hidden: /repos keeps every .env, .env.* and data/env out as
+# the workspace does, at any depth. What MASK hides at /app is hidden here as
 # well, further down, with every folder that stands in the box twice.
 while IFS= read -r -d '' env_file; do
     if ! test -e "$env_file" || test -d "$env_file"; then

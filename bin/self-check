@@ -438,7 +438,7 @@ esac
 if test -n "${MASK:-}"; then
     ok_report 'MASK'        "hidden beside .env: $MASK"
 else
-    ok_report 'MASK'        "not set: .env and .env.* hidden, nothing more"
+    ok_report 'MASK'        "not set: .env, .env.* and data/env hidden, nothing more"
 fi
 if test -n "${READONLY:-}"; then
     ok_report 'READONLY'    "read-only in the box: $READONLY"
@@ -819,8 +819,9 @@ EOF
 
         # The boundary, tried from inside a box as an agent would: what the
         # docs promise to keep from it. A scratch repository with a secret at
-        # the top, one in a subfolder and one in a folder named in MASK, and
-        # a hook kept in the work tree.
+        # the top, one in a subfolder and one in a folder named in MASK, the
+        # same in data/env, with a .env that is a link to it, with one by a
+        # whole path and with none, and a hook kept in the work tree.
         boundary_dir=$deep_dir/boundary
         mkdir -p "$boundary_dir/repo/api" "$boundary_dir/repo/keys/sub" "$boundary_dir/repo/.hooks" "$boundary_dir/plain" "$boundary_dir/vendor"
         echo secret > "$boundary_dir/.env"
@@ -830,6 +831,13 @@ EOF
         mkfifo "$boundary_dir/repo/api/.env.pipe"
         mkdir "$boundary_dir/repo/a:b"
         echo secret > "$boundary_dir/repo/a:b/.env"
+        for name in none link path; do
+            mkdir -p "$boundary_dir/repo/env-$name/data"
+            echo secret > "$boundary_dir/repo/env-$name/data/env"
+            echo seen > "$boundary_dir/repo/env-$name/env"
+        done
+        ln -s data/env "$boundary_dir/repo/env-link/.env"
+        ln -s "$boundary_dir/repo/env-path/data/env" "$boundary_dir/repo/env-path/.env"
         echo secret > "$boundary_dir/repo/keys/key.pem"
         echo secret > "$boundary_dir/repo/keys/sub/key.pem"
         echo template > "$boundary_dir/repo/.env.example"
@@ -863,6 +871,13 @@ echo "failed: a .env that is a named pipe is in sight"
 test ! -p /app/api/.env.pipe
 echo "failed: a .env with a colon in its path is in sight"
 test ! -s /app/a:b/.env
+echo "failed: a data/env is in sight"
+for name in none link path; do
+    test ! -s "/app/env-$name/data/env"
+    test ! -s "/repos/repo/env-$name/data/env"
+done
+echo "failed: a file named env outside data/ is hidden"
+test "$(cat /app/env-*/env | sort -u)" = seen
 echo "failed: READONLY shows a folder inside a hidden one"
 test ! -e /app/keys/sub
 echo "failed: a folder named in MASK is in sight"

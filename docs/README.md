@@ -7,10 +7,10 @@ can run containers inside itself, so an agent can `docker build` and
 host. Everything it creates is discarded when you leave.
 
 **The safest way is the default.** What protects the host is on without
-being asked for: `.git` is read-only, the `.env` files are hidden, a folder
-that is no repository does not become one in the box, no hook runs for the
-box. What gives the box more (`GIT=commit`, `AGENTDIR`, a wider `REPOS`,
-`GPU=1`) is what you name when you start it.
+being asked for: `.git` is read-only, `.env` and `data/env` files are hidden,
+a folder that is no repository does not become one in the box, no hook runs
+for the box. What gives the box more (`GIT=commit`, `AGENTDIR`, a wider
+`REPOS`, `GPU=1`) is what you name when you start it.
 
 ## What the host needs
 
@@ -243,8 +243,8 @@ See [the official Codex login reference](https://learn.chatgpt.com/docs/develope
 |---|---|---|
 | `$PWD` → `/app` | rw | the project |
 | `$PWD/.git` | **ro** | mounted over the writable workspace, always, and with it a folder beside it that a `.git` file names. Where the workspace has none, an empty read-only folder stands there: `git init` is yours, on the host. The folder is empty and gone when the box ends |
-| `.env`, `.env.*` in `$PWD`, at any depth | hidden | each replaced with `/dev/null`, so they never enter the box; not searched for in a `node_modules`, `vendor` or `.git` below it, and taken at the start: one made later is in sight, one you save later is not. A named pipe in its place, which 1Password puts there, is hidden as a file is. `.env.example`, `.sample`, `.template` and `.dist` stay, as templates, and so does a folder of that name, which a Python environment often is. `MASK="a.pem keys"` hides more, files and folders, patterns too: a folder reads as empty. A name it cannot hide (not there, outside the workspace) gets a line on stderr and the box starts without it |
-| `~/repos` → `/repos` | ro | or `$REPOS` when set; set but empty, no `/repos`. `REPOS_PICK="a b"` mounts only those repositories of it, each at `/repos/<name>`, a missing or symlinked one skipped with a line on stderr; set but empty, no `/repos`. Every `.env` and `.env.*` in it is hidden as the workspace's are, at any depth, and so is what `MASK` hides, wherever the workspace shows here too |
+| `.env`, `.env.*`, `data/env` in `$PWD`, at any depth | hidden | each replaced with `/dev/null`, so they never enter the box; not searched for in a `node_modules`, `vendor` or `.git` below it, and taken at the start: one made later is in sight, one you save later is not. A named pipe in its place, which 1Password puts there, is hidden as a file is. `data/env` is hidden with or without a `.env` that is a link to it, but it is not found where `data` itself is a link. `.env.example`, `.sample`, `.template` and `.dist` stay, as templates, and so does a folder of that name, which a Python environment often is. `MASK="a.pem keys"` hides more, files and folders, patterns too: a folder reads as empty. A name it cannot hide (not there, outside the workspace) gets a line on stderr and the box starts without it |
+| `~/repos` → `/repos` | ro | or `$REPOS` when set; set but empty, no `/repos`. `REPOS_PICK="a b"` mounts only those repositories of it, each at `/repos/<name>`, a missing or symlinked one skipped with a line on stderr; set but empty, no `/repos`. Every `.env`, `.env.*` and `data/env` in it is hidden as the workspace's are, at any depth, and so is what `MASK` hides, wherever the workspace shows here too |
 | `~/sockets` → `/sockets` | ro | or `$SOCKETS` when set; set but empty, no `/sockets`; with `PROXY` or `TOR` only when named. The host's sockets for the box to talk to: read-only still connects, and the folder is mounted rather than each socket, so a service that starts again with a new socket is still reached |
 | `$AGENTDIR` → `/agentdir` | rw | an agent's folder of Visual Agency, when `AGENTDIR` is set |
 | `$AGENTS` → `/agents` | ro | the app's folder of agents, each by its id, when `AGENTS` is set: one agent reads the others' conversations, plans and documents and changes none. Its own folder in it stays read-write at `/agentdir` and is read-only at `/agents/<id>` |
