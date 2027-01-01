@@ -191,7 +191,9 @@ home_refuse () {
 # before every start, `podman image exists` took 50 ms of each. --pull=never
 # keeps podman from looking for `ai-box` in a registry.
 image_absent_print () {
-    if ! podman image exists ai-box; then
+    if ! command -v podman >/dev/null 2>&1; then
+        echo "error: no podman on this host -- run $scriptdir/configure" >&2
+    elif ! podman image exists ai-box; then
         echo "error: no 'ai-box' image on this host -- build it first:" >&2
         echo "         $scriptdir/build" >&2
         echo "       (bin/self-check reports what else may be absent)" >&2
@@ -2119,12 +2121,15 @@ if test "${#protected_kinds[@]}" -gt 0; then
 fi
 
 # A trapped signal returns from wait before the box has ended: wait again,
-# and leave with the box's own status, as exec did.
+# and leave with the box's own status, as exec did. The first wait does not
+# ask whether it still runs: a podman that failed at once, or is not there,
+# has left its status too.
 status=0
+wait "$box_pid" || status=$?
 while kill -0 "$box_pid" 2>/dev/null; do
     wait "$box_pid" && status=0 || status=$?
 done
-if test "$status" = 125; then
+if test "$status" = 125 || ! command -v podman >/dev/null 2>&1; then
     image_absent_print
 fi
 exit "$status"
