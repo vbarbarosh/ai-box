@@ -192,6 +192,7 @@ fi
 # bash asks the kernel; Ubuntu 26.04's /usr/bin/test does not, and calls a node
 # closed that opens by a group.
 gpu_node=
+gpu_nodes=()
 gpu_node_closed=
 as_me=()
 if test "$(id -u)" -eq 0 && test -n "${SUDO_USER-}"; then
@@ -200,6 +201,7 @@ fi
 for path in /dev/dri/renderD*; do
     if "${as_me[@]}" bash -c 'test -r "$1" && test -w "$1"' bash "$path"; then
         gpu_node=$path
+        gpu_nodes+=("$path")
     elif test -e "$path"; then
         gpu_node_closed=$path
     fi
@@ -211,6 +213,38 @@ elif test -n "$gpu_node_closed"; then
     missing_report optional "video card" "$gpu_node_closed is closed to you; docs/README.md, The video card"
 else
     ok_report "video card" "none here for GPU=1 to give"
+fi
+
+# gpu_nodes_closed_print <path>...: those that only a group of yours opens. A
+# box has your groups only where the card needs them (files/docker-entrypoint):
+# podman's user namespace asks as such a box does, with none.
+gpu_nodes_closed_print () {
+    "${as_me[@]}" podman unshare setpriv --clear-groups bash -c '
+        for path; do
+            if ! { test -r "$path" && test -w "$path"; }; then
+                echo "$path"
+            fi
+        done
+    ' bash "$@" 2>/dev/null
+}
+
+# ROCm computes on an AMD card through /dev/kfd, which goes into the box with
+# the card. The driver of a newer kernel opens it to nobody while it knows no
+# card for ROCm.
+rocm_node=
+if test -n "$gpu_node" && test -e /dev/kfd; then
+    if ! "${as_me[@]}" bash -c 'test -r /dev/kfd && test -w /dev/kfd'; then
+        missing_report optional "video card, ROCm" "/dev/kfd is closed to you; docs/README.md, The video card"
+    elif ! "${as_me[@]}" bash -c ': <> /dev/kfd' 2>/dev/null; then
+        ok_report "video card, ROCm" "none here that ROCm computes on"
+    elif ! gpu_nodes_closed=$(gpu_nodes_closed_print "${gpu_nodes[@]}" /dev/kfd); then
+        missing_report optional "video card, ROCm" "podman did not say whether /dev/kfd opens in a box"
+    elif test "$gpu_nodes_closed" = /dev/kfd; then
+        missing_report optional "video card, ROCm" "only a group of yours opens /dev/kfd, and a box has none; docs/README.md, The video card"
+    else
+        rocm_node=/dev/kfd
+        ok_report "video card, ROCm" "$rocm_node: goes into the box with the card"
+    fi
 fi
 
 if test "$(stat -fc %T /sys/fs/cgroup)" = cgroup2fs; then
@@ -1295,12 +1329,13 @@ EOF
         fi
 
         # GPU=1, where the host has a video card that opens for you: the box's
-        # user opens it too, and nothing else of /dev/dri is there. Said and no
-        # more: a box works without the card, so it is no reason to fail a build.
+        # user opens it too, with /dev/kfd where the check above says so, and
+        # nothing else of /dev/dri is there. Said and no more: a box works
+        # without the card, so it is no reason to fail a build.
         if test -n "$gpu_node"; then
             if gpu_line=$(cd "$deep_dir/nested" && env -u PROXY -u TOR -u GIT -u FRESH -u MASK -u READONLY -u AGENTDIR \
                 REPOS_PICK= SOCKETS= AGENTS= GPU=1 \
-                timeout 150 "$scriptdir/run" bash -seu 2>&1 <<'EOF'
+                timeout 150 "$scriptdir/run" bash -seu "$rocm_node" 2>&1 <<'EOF'
 # Each step says its name first: the last line printed is the one that failed.
 echo "failed: the box was not told of the card"
 test "${AI_BOX_GPU:-}" = 1
@@ -1310,10 +1345,14 @@ for path in /dev/dri/*; do
     echo "failed: $path does not open for the box's user"
     (: <> "$path") 2>/dev/null
 done
+if test -n "$1"; then
+    echo "failed: $1 does not open for the box's user"
+    (: <> "$1") 2>/dev/null
+fi
 echo gpu-ok
 EOF
             ) && test "$(echo "$gpu_line" | tr -d '\r' | tail -1)" = gpu-ok; then
-                ok_report "the video card in a box" "GPU=1: $gpu_node opens for the box's user"
+                ok_report "the video card in a box" "GPU=1: the box's user opens $gpu_node${rocm_node:+ and $rocm_node}"
             else
                 missing_report optional "the video card in a box" "$(echo "$gpu_line" | tr -d '\r' | tail -1)"
             fi

@@ -256,6 +256,7 @@ See [the official Codex login reference](https://learn.chatgpt.com/docs/develope
 | `data/extras` → `/opt/extras` | overlay | browsers, whisper model, Chrome, `claude`, `codex`, `pi`, the Claude Agent SDK; writes end with the box. See [Browsers, model and agent CLIs](#browsers-model-and-agent-clis) |
 | sockets → `/run/git` | ro | with `GIT=commit`: `commit`, `push` and `pull` ask the host |
 | `/dev/dri/renderD*` | rw | with `GPU=1`: the host's video card, where it opens for you. See [The video card](#the-video-card) |
+| `/dev/kfd` | rw | with `GPU=1`: what ROCm computes through on an AMD card, where it opens for you |
 
 Agent state is kept out of your home dotfiles: a box logs in, keeps its
 history and rewrites its config without touching the `~/.claude` or
@@ -613,31 +614,41 @@ browser's WebGL, Vulkan. What goes in is the card's render nodes,
 which holds the screen. In the box `AI_BOX_GPU=1` says so. Where the host has
 no card, or one closed to you, `bin/run` warns and the box starts without.
 
-`bin/self-check` says whether the card opens for you. Most hosts keep it for
-the group `render`. This opens it to every account of the host, at once and
+With an AMD card `/dev/kfd` goes in too, where it opens for you: ROCm computes
+through it, and so does what is built on ROCm: HIP, its OpenCL, PyTorch,
+Blender's Cycles. It is one node for all of the host's cards, and opens none
+whose render node is not in the box. Where it is closed, a warning says so and
+the box has the card without ROCm.
+
+`bin/self-check` says whether these nodes open. Most hosts keep them for the
+group `render`. This opens them to every account of the host, at once and
 after every reboot:
 
 ```bash
-echo 'SUBSYSTEM=="drm", KERNEL=="renderD*", MODE="0666"' | sudo tee /etc/udev/rules.d/70-render-node.rules
+printf '%s\n' 'SUBSYSTEM=="drm", KERNEL=="renderD*", MODE="0666"' 'SUBSYSTEM=="kfd", MODE="0666"' | sudo tee /etc/udev/rules.d/70-render-node.rules
 sudo udevadm control --reload
-sudo udevadm trigger --subsystem-match=drm --sysname-match='renderD*'
+sudo udevadm trigger --subsystem-match=drm --subsystem-match=kfd --sysname-match='renderD*' --sysname-match=kfd
 ```
 
-`sudo usermod -aG render $USER` opens it to you alone, from your next login
+`sudo usermod -aG render $USER` opens them to you alone, from your next login
 on, but then the box gets your groups too, as said below.
 
 - **The host's kernel.** A program in the box talks to the card's driver,
   which is a part of that kernel: a fault in it is a way out of the box, and
-  a program that hangs the card hangs it for everyone who uses it.
+  a program that hangs the card hangs it for everyone who uses it. `/dev/kfd`
+  opens more of that driver.
 - **Your groups.** Where the card opens for you by a group, the box has every
   group you have on the host, since podman leaves it all of them or none. A
   file or a socket in a mounted folder that one of them opens is then open to
-  the box. With the rule above it has none of them.
+  the box. With the rule above it has none of them. `/dev/kfd` alone brings
+  none in: where it opens by a group and the card without one, it stays closed
+  in the box until the rule opens it too.
 - **Memory.** What a program takes on an AMD card built into the processor is
   the host's RAM, up to half of it, and no limit of the box counts it.
 - **Drivers.** The image has OpenGL for AMD and Intel cards. Vulkan is
-  `apt-install mesa-vulkan-drivers`, 136 MB. CUDA and ROCm need more of the
-  host than a render node, and `GPU=1` does not give it.
+  `apt-install mesa-vulkan-drivers`, 136 MB; HIP is
+  `apt-install libamdhip64-7`, 230 MB. CUDA needs more of the host than these
+  nodes, and `GPU=1` does not give it.
 - **A headless Chrome** takes the card only when told to:
   `--use-angle=gl-egl --ignore-gpu-blocklist`, both.
 

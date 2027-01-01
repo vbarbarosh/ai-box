@@ -30,11 +30,26 @@ fi
 
 # With the host's video card in the box (GPU=1) root has your groups of the
 # host here, since the right to open the card may come from one of them. Where
-# the card opens without them the program gets none, as in any other box.
+# the card opens without them the program gets none, as in any other box, also
+# when /dev/kfd, ROCm's way to an AMD card, then stays closed: your groups
+# would open every file of theirs in the mounted folders, and a rule on the
+# host opens /dev/kfd without them.
 groups=--init-groups
-if test -n "${AI_BOX_GPU:-}" && ! /usr/bin/setpriv --reuid=ubuntu --regid=ubuntu --init-groups \
-    /bin/bash -c 'for path; do test -r "$path" && test -w "$path" || exit 1; done' bash /dev/dri/renderD*; then
-    groups=--keep-groups
+if test -n "${AI_BOX_GPU:-}"; then
+    gpu_nodes_closed=$(/usr/bin/setpriv --reuid=ubuntu --regid=ubuntu --init-groups /bin/bash -c '
+        for path; do
+            if test -e "$path" && ! { test -r "$path" && test -w "$path"; }; then
+                echo "$path"
+            fi
+        done
+    ' bash /dev/dri/renderD* /dev/kfd)
+    case "$gpu_nodes_closed" in
+        "") ;;
+        /dev/kfd)
+            echo "warning: GPU=1, but only a group of yours opens /dev/kfd, and the box has none of them: it has" >&2
+            echo "         the video card without ROCm. How to open it: docs/README.md, The video card" >&2 ;;
+        *) groups=--keep-groups ;;
+    esac
 fi
 
 exec /usr/bin/setpriv \

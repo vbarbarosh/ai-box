@@ -1465,12 +1465,15 @@ opts+=("${slice_opts[@]}")
 
 # GPU=1: the host's video card, by its render nodes: a program draws and
 # computes there, and nothing more. Each that you may open goes in, and never
-# /dev/dri/card*, which holds the screen.
+# /dev/dri/card*, which holds the screen. ROCm computes on an AMD card through
+# one node more, /dev/kfd, the same for every card of the host: it goes along,
+# and opens no card whose render node is not in the box.
 #
 # The right to open one mostly comes from a group, render, and a box has none
 # of your groups. keep-groups leaves it all of them: beside --userns podman
 # has no way to leave it one. Where the card opens without them the
-# entrypoint, which AI_BOX_GPU tells of the card, takes them away again.
+# entrypoint, which AI_BOX_GPU tells of the card, takes them away again, also
+# where /dev/kfd then stays closed: it says so.
 if test "${GPU:-}" = 1; then
     is_gpu_given=
     gpu_node_closed=
@@ -1484,6 +1487,12 @@ if test "${GPU:-}" = 1; then
     done
     if test -n "$is_gpu_given"; then
         opts+=(--group-add keep-groups --env AI_BOX_GPU=1)
+        if test -r /dev/kfd && test -w /dev/kfd; then
+            opts+=(--device /dev/kfd)
+        elif test -e /dev/kfd; then
+            echo "warning: GPU=1, but /dev/kfd is closed to you: the box has the video card without ROCm." >&2
+            echo "         How to open it: docs/README.md, The video card" >&2
+        fi
     elif test -n "$gpu_node_closed"; then
         echo "warning: GPU=1, but $gpu_node_closed is closed to you: the box starts without the video" >&2
         echo "         card. How to open it: docs/README.md, The video card" >&2
